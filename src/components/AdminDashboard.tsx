@@ -31,6 +31,16 @@ function getBarColor(rate: number): string {
   return "#ef4444";
 }
 
+// Dollars with thousands separators, e.g. $3,659.00
+function formatMoney(v: number): string {
+  return (Number(v) || 0).toLocaleString("en-US", { style: "currency", currency: "USD" });
+}
+
+// Visit counts with separators (keeps a .5 if one was entered)
+function formatCount(v: number): string {
+  return (Number(v) || 0).toLocaleString("en-US", { maximumFractionDigits: 1 });
+}
+
 function formatPct(v: number | null): string {
   if (v === null) return "N/A";
   return `${(v * 100).toFixed(1)}%`;
@@ -80,13 +90,13 @@ function buildStaffSummaries(submissions: Submission[], roster: RosterEntry[]): 
     const all = bySlug[t.slug] || [];
     // PTO weeks count too: a PTO week with scheduled visits is real productivity.
     const subs = all.filter((s) => s.scheduled > 0);
-    const totalSched = subs.reduce((acc, s) => acc + s.scheduled, 0);
-    const totalSeen = subs.reduce((acc, s) => acc + s.seen, 0);
-    const totalAvail = subs.reduce((acc, s) => acc + (s.available || 0), 0);
+    const totalSched = subs.reduce((acc, s) => acc + (Number(s.scheduled) || 0), 0);
+    const totalSeen = subs.reduce((acc, s) => acc + (Number(s.seen) || 0), 0);
+    const totalAvail = subs.reduce((acc, s) => acc + (Number(s.available) || 0), 0);
     const totalBonus = all.reduce((acc, s) => acc + (Number(s.bonus_amount) || 0), 0);
     const totalEvalBonus = all.reduce((acc, s) => acc + (Number(s.eval_bonus) || 0), 0);
-    const totalEvals = all.reduce((acc, s) => acc + (s.evals_completed || 0), 0);
-    const totalDevCodeEvals = all.reduce((acc, s) => acc + (s.evals_with_dev_codes || 0), 0);
+    const totalEvals = all.reduce((acc, s) => acc + (Number(s.evals_completed) || 0), 0);
+    const totalDevCodeEvals = all.reduce((acc, s) => acc + (Number(s.evals_with_dev_codes) || 0), 0);
 
     // Collect all unique locations this therapist has worked at
     const locSet = new Set<string>();
@@ -413,7 +423,7 @@ function StaffView({
                     </td>
                     <td className="px-4 py-3">{s.totalEvals > 0 ? s.totalEvals : "-"}</td>
                     <td className="px-4 py-3 font-medium text-green-600">
-                      {(s.totalBonus + s.totalEvalBonus) > 0 ? `$${(s.totalBonus + s.totalEvalBonus).toFixed(2)}` : "-"}
+                      {(s.totalBonus + s.totalEvalBonus) > 0 ? formatMoney(s.totalBonus + s.totalEvalBonus) : "-"}
                     </td>
                     <td className="px-4 py-3">{s.weeksWorked}</td>
                     <td className="px-4 py-3">
@@ -470,7 +480,7 @@ function StaffView({
                 <div>
                   <p className="text-xs text-gray-500">Total Bonus</p>
                   <p className="font-medium text-green-600">
-                    {(s.totalBonus + s.totalEvalBonus) > 0 ? `$${(s.totalBonus + s.totalEvalBonus).toFixed(2)}` : "-"}
+                    {(s.totalBonus + s.totalEvalBonus) > 0 ? formatMoney(s.totalBonus + s.totalEvalBonus) : "-"}
                   </p>
                 </div>
                 {s.totalEvals > 0 && (
@@ -553,11 +563,11 @@ function DisciplineView({ summaries }: { summaries: DisciplineSummary[] }) {
               </div>
               <div>
                 <p className="text-xs text-gray-500 uppercase">Patients Seen</p>
-                <p className="text-xl font-bold text-gray-900">{d.totalSeen.toLocaleString()}</p>
+                <p className="text-xl font-bold text-gray-900 break-words">{formatCount(d.totalSeen)}</p>
               </div>
               <div>
                 <p className="text-xs text-gray-500 uppercase">Total Bonus</p>
-                <p className="text-xl font-bold text-green-600">${d.totalBonus.toFixed(2)}</p>
+                <p className="text-xl font-bold text-green-600 break-words">{formatMoney(d.totalBonus)}</p>
               </div>
               {(d.role === "OTR" || d.role === "SLP") && (
                 <div className="col-span-2">
@@ -628,21 +638,21 @@ function LocationView({ summaries }: { summaries: LocationSummary[] }) {
             <div className="grid grid-cols-3 gap-4 mb-4">
               <div>
                 <p className="text-xs text-gray-500 uppercase">Available</p>
-                <p className="text-xl font-bold text-gray-900">{loc.totalAvailable.toLocaleString()}</p>
+                <p className="text-xl font-bold text-gray-900 break-words">{formatCount(loc.totalAvailable)}</p>
               </div>
               <div>
                 <p className="text-xs text-gray-500 uppercase">Scheduled</p>
-                <p className="text-xl font-bold text-gray-900">{loc.totalScheduled.toLocaleString()}</p>
+                <p className="text-xl font-bold text-gray-900 break-words">{formatCount(loc.totalScheduled)}</p>
                 <p className="text-xs text-purple-600 font-medium">{formatPct(loc.avgUtilization)} util.</p>
               </div>
               <div>
                 <p className="text-xs text-gray-500 uppercase">Patients Seen</p>
-                <p className={`text-xl font-bold ${loc.avgRate && loc.avgRate >= 0.9 ? "text-green-600" : loc.avgRate && loc.avgRate >= 0.85 ? "text-amber-600" : "text-red-600"}`}>{loc.totalSeen.toLocaleString()}</p>
+                <p className={`text-xl font-bold ${loc.avgRate && loc.avgRate >= 0.9 ? "text-green-600" : loc.avgRate && loc.avgRate >= 0.85 ? "text-amber-600" : "text-red-600"}`}>{formatCount(loc.totalSeen)}</p>
                 <p className={`text-xs font-medium ${loc.avgRate && loc.avgRate >= 0.9 ? "text-green-600" : loc.avgRate && loc.avgRate >= 0.85 ? "text-amber-600" : "text-red-600"}`}>{formatPct(loc.avgRate)} arrival</p>
               </div>
               <div>
                 <p className="text-xs text-gray-500 uppercase">Total Bonus</p>
-                <p className="text-xl font-bold text-green-600">${loc.totalBonus.toFixed(2)}</p>
+                <p className="text-xl font-bold text-green-600 break-words">{formatMoney(loc.totalBonus)}</p>
               </div>
               <div>
                 <p className="text-xs text-gray-500 uppercase">Staff</p>
@@ -973,11 +983,11 @@ export default function AdminDashboard() {
         </div>
         <div className="bg-white rounded-xl p-5 shadow text-center">
           <p className="text-sm text-gray-500">Total Bonuses</p>
-          <p className="text-3xl font-bold text-green-600">${clinicBonus.toFixed(2)}</p>
+          <p className="text-3xl font-bold text-green-600 break-words">{formatMoney(clinicBonus)}</p>
         </div>
         <div className="bg-white rounded-xl p-5 shadow text-center">
           <p className="text-sm text-gray-500">Patients Seen</p>
-          <p className="text-3xl font-bold text-gray-900">{clinicSeen.toLocaleString()}</p>
+          <p className="text-3xl font-bold text-gray-900 break-words">{formatCount(clinicSeen)}</p>
         </div>
         <div className="bg-white rounded-xl p-5 shadow text-center col-span-2 md:col-span-1">
           <p className="text-sm text-gray-500">Active Staff</p>
