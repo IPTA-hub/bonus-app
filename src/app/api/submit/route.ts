@@ -16,6 +16,7 @@ function applyHoursOverride(therapist: Therapist, newHours: number): Therapist {
 }
 import { calculateBonus, getArrivalRate, calculateEvalBonus, calculateCDIndividualBonus, calculateNicoleIndividualBonus, calculateRecruitmentBonus, calculatePCCRescheduleBonus, calculatePCCEvalBonus, calculateEquineWalkBonus, calculateSponsorshipBonus, SPONSORSHIP_SLUG, MARKETING_SLUG, calculateMarketingReferralBonus, calculateMarketingMeetingBonus, calculateMarketingSponsorshipBonus } from "@/lib/bonus";
 import { auth, type SessionWithRole } from "@/lib/auth";
+import { sessionRoleFor, computeSessionResult } from "@/lib/sessionTime";
 
 export async function POST(request: NextRequest) {
   try {
@@ -87,6 +88,31 @@ export async function POST(request: NextRequest) {
     let locationDataStr = "";
 
     if (location_data && typeof location_data === "object" && Object.keys(location_data).length > 0) {
+      // Where session lengths were entered, recalculate seen visits and billable time here
+      // so what is stored always follows the rules, whatever the browser sent
+      const sessionRole = sessionRoleFor(therapist);
+      if (sessionRole) {
+        for (const loc of Object.values(location_data) as Record<string, unknown>[]) {
+          if (loc && typeof loc === "object" && loc.sessions && typeof loc.sessions === "object") {
+            const r = computeSessionResult(
+              sessionRole,
+              loc.sessions as Record<string, number>,
+              Number(loc.extra_min) || 0
+            );
+            loc.seen = r.visits;
+            loc.billable_min = r.billableMinutes;
+            loc.extra_visits = r.extraVisits;
+          }
+        }
+      } else {
+        // Not enabled for this person: ignore any session lengths that were sent
+        for (const loc of Object.values(location_data) as Record<string, unknown>[]) {
+          if (loc && typeof loc === "object") {
+            delete loc.sessions;
+            delete loc.extra_min;
+          }
+        }
+      }
       // Sum up per-location scheduled/seen; available comes from admin override if set
       avail = 0;
       sched = 0;

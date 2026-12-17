@@ -3,6 +3,7 @@
 import { useState } from "react";
 import type { Submission } from "@/lib/db";
 import { compareByLastName } from "@/lib/sortStaff";
+import { billableMinutesOf, extraVisitsOf, sessionCountsOf } from "@/lib/sessionTime";
 
 interface RosterEntry {
   slug: string;
@@ -12,6 +13,13 @@ interface RosterEntry {
 }
 
 type Grouping = "week" | "month";
+type Metric = "seen" | "billable" | "extra";
+
+const METRIC_LABEL: Record<Metric, string> = {
+  seen: "Visits Seen",
+  billable: "Billable Hours",
+  extra: "Extra-time Visits",
+};
 
 // Clinical roles that always get a row (so a quiet week shows as "-" rather than the
 // person vanishing); everyone else only appears if they have a submission in the period.
@@ -57,17 +65,49 @@ export default function VisitsSeenView({
   periodLabel: string;
 }) {
   const [grouping, setGrouping] = useState<Grouping>("week");
+  const [metric, setMetric] = useState<Metric>("seen");
 
-  // seen[slug][column] = total seen visits; present (even at 0) only if they submitted
+  // The number shown for one submission; null = not recorded (weeks entered without session
+  // lengths have no billable hours or extra-time visits)
+  function valueOf(s: Submission): number | null {
+    if (metric === "seen") return Number(s.seen) || 0;
+    if (metric === "billable") {
+      const minutes = billableMinutesOf(s.location_data);
+      return minutes === null ? null : minutes / 60;
+    }
+    return extraVisitsOf(s.location_data);
+  }
+
+  // seen[slug][column] = the metric total; present (even at 0) only if they submitted
+  // lengths[slug][column] = sessions by length, shown when hovering a billable-hours cell
   const seen: Record<string, Record<string, number>> = {};
+  const lengths: Record<string, Record<string, Record<string, number>>> = {};
   const columnSet = new Set<string>();
   for (const s of data) {
+    const value = valueOf(s);
+    if (value === null) continue;
     const col = columnKey(s, grouping);
     columnSet.add(col);
     if (!seen[s.therapist_slug]) seen[s.therapist_slug] = {};
-    seen[s.therapist_slug][col] = (seen[s.therapist_slug][col] || 0) + (Number(s.seen) || 0);
+    seen[s.therapist_slug][col] = (seen[s.therapist_slug][col] || 0) + value;
+    const counts = sessionCountsOf(s.location_data);
+    if (counts) {
+      if (!lengths[s.therapist_slug]) lengths[s.therapist_slug] = {};
+      const bucket = (lengths[s.therapist_slug][col] ||= {});
+      for (const [length, n] of Object.entries(counts)) bucket[length] = (bucket[length] || 0) + n;
+    }
   }
   const columns = Array.from(columnSet).sort();
+  const fmt = (n: number) => (metric === "billable" ? n.toFixed(1) : formatVisits(n));
+  const lengthsText = (slug: string, col: string) => {
+    const b = lengths[slug]?.[col];
+    if (!b) return undefined;
+    return Object.entries(b)
+      .filter(([, n]) => n > 0)
+      .sort(([a], [c]) => Number(a) - Number(c))
+      .map(([length, n]) => `${n} x ${length} min`)
+      .join(", ");
+  };
 
   const rows = roster
     .filter((t) => !EXCLUDED_ROLES.has(t.role))
@@ -88,17 +128,17 @@ export default function VisitsSeenView({
         [
           t.name,
           t.role,
-          ...columns.map((c) => (seen[t.slug]?.[c] !== undefined ? formatVisits(seen[t.slug][c]) : "")),
-          formatVisits(rowTotal(t.slug)),
+          ...columns.map((c) => (seen[t.slug]?.[c] !== undefined ? fmt(seen[t.slug][c]) : "")),
+          fmt(rowTotal(t.slug)),
         ].map(csvCell).join(",")
       );
     }
-    lines.push(["Clinic total", "", ...columns.map((c) => formatVisits(columnTotal(c))), formatVisits(grandTotal)].map(csvCell).join(","));
+    lines.push(["Clinic total", "", ...columns.map((c) => fmt(columnTotal(c))), fmt(grandTotal)].map(csvCell).join(","));
     const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `visits-seen-by-${grouping}.csv`;
+    a.download = `${METRIC_LABEL[metric].toLowerCase().replace(/ /g, "-")}-by-${grouping}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   }
@@ -107,12 +147,25 @@ export default function VisitsSeenView({
     <div className="bg-white rounded-xl shadow overflow-hidden">
       <div className="p-6 pb-3 flex flex-wrap items-center gap-3 justify-between">
         <div>
-          <h3 className="text-lg font-semibold text-gray-900">Visits Seen</h3>
+          <h3 className="text-lg font-semibold text-gray-900">{METRIC_LABEL[metric]}</h3>
           <p className="text-xs text-gray-400 mt-0.5">
             {periodLabel} · {grouping === "week" ? "by week (Monday start)" : "by month (weeks counted in the month they start)"}
           </p>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="flex gap-1 bg-gray-100 rounded-lg p-1">
+            {(["seen", "billable", "extra"] as Metric[]).map((m) => (
+              <button
+                key={m}
+                onClick={() => setMetric(m)}
+                className={`px-3 py-2 rounded-md text-sm font-medium transition min-h-[44px] ${
+                  metric === m ? "bg-ipta-teal text-white shadow-sm" : "text-gray-600 hover:text-gray-900"
+                }`}
+              >
+                {m === "seen" ? "Visits" : m === "billable" ? "Billable Hrs" : "Extra-time"}
+              </button>
+            ))}
+          </div>
           <div className="flex gap-1 bg-gray-100 rounded-lg p-1">
             {(["week", "month"] as Grouping[]).map((g) => (
               <button
@@ -137,7 +190,11 @@ export default function VisitsSeenView({
       </div>
 
       {columns.length === 0 ? (
-        <p className="px-6 pb-6 text-sm text-gray-500">No submissions in this period.</p>
+        <p className="px-6 pb-6 text-sm text-gray-500">
+          {metric === "seen"
+            ? "No submissions in this period."
+            : "No weeks with session lengths in this period yet. Billable hours and extra-time visits appear for weeks where therapists enter sessions by length."}
+        </p>
       ) : (
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
@@ -163,11 +220,11 @@ export default function VisitsSeenView({
                     )}
                   </td>
                   {columns.map((c) => (
-                    <td key={c} className="px-3 py-2 text-right tabular-nums text-gray-700">
-                      {seen[t.slug]?.[c] !== undefined ? formatVisits(seen[t.slug][c]) : <span className="text-gray-300">-</span>}
+                    <td key={c} className="px-3 py-2 text-right tabular-nums text-gray-700" title={lengthsText(t.slug, c)}>
+                      {seen[t.slug]?.[c] !== undefined ? fmt(seen[t.slug][c]) : <span className="text-gray-300">-</span>}
                     </td>
                   ))}
-                  <td className="px-4 py-2 text-right font-semibold tabular-nums text-gray-900">{formatVisits(rowTotal(t.slug))}</td>
+                  <td className="px-4 py-2 text-right font-semibold tabular-nums text-gray-900">{fmt(rowTotal(t.slug))}</td>
                 </tr>
               ))}
             </tbody>
@@ -175,9 +232,9 @@ export default function VisitsSeenView({
               <tr className="bg-gray-50 font-semibold">
                 <td className="px-4 py-3 text-gray-900 sticky left-0 bg-gray-50">Clinic total</td>
                 {columns.map((c) => (
-                  <td key={c} className="px-3 py-3 text-right tabular-nums text-gray-900">{formatVisits(columnTotal(c))}</td>
+                  <td key={c} className="px-3 py-3 text-right tabular-nums text-gray-900">{fmt(columnTotal(c))}</td>
                 ))}
-                <td className="px-4 py-3 text-right tabular-nums text-ipta-teal">{formatVisits(grandTotal)}</td>
+                <td className="px-4 py-3 text-right tabular-nums text-ipta-teal">{fmt(grandTotal)}</td>
               </tr>
             </tfoot>
           </table>

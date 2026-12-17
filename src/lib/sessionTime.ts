@@ -1,0 +1,155 @@
+// Session lengths, billable time and extra-time visit credit.
+//
+// Therapists enter how many sessions of each length they saw (plus any extra minutes).
+// From that we work out:
+//   billable minutes = sum of (count x length) + extra minutes
+//   seen visits (what the bonus uses) = number of sessions + extra-time visits
+// Extra-time rule: every 30 minutes of pooled extra time in the week is one more seen visit
+// (one patient seen 30 minutes longer, or two patients seen 15 minutes longer each).
+// Extra time = minutes beyond the standard session length for the role.
+//
+// Pure functions: used by the submit form (live preview), the submit API (authoritative
+// recalculation) and the reports.
+
+export const SESSION_LENGTHS = [30, 40, 60, 75] as const;
+export type SessionLength = (typeof SESSION_LENGTHS)[number];
+
+export const EXTRA_BLOCK_MINUTES = 30;
+
+// Standard session lengths by role. A session is "standard" at these lengths; only time
+// beyond the longest standard length it reaches counts as extra. OT/COTA/SLP standard is
+// 40 minutes. Music Therapy standard is 40 or 60.
+const STANDARD_LENGTHS: Record<string, number[]> = {
+  OTR: [40],
+  COTA: [40],
+  SLP: [40],
+  MT: [40, 60],
+};
+
+export function usesSessionMix(role: string): boolean {
+  return role in STANDARD_LENGTHS;
+}
+
+export function standardNote(role: string): string {
+  return role === "MT"
+    ? "40 and 60 minutes are standard sessions; time beyond that counts as extra."
+    : "40 minutes is the standard session; time beyond that counts as extra.";
+}
+
+export interface SessionResult {
+  sessionCount: number;
+  billableMinutes: number;
+  extraMinutes: number; // pooled extra minutes (over standard + any entered extra)
+  extraVisits: number; // whole 30-minute blocks of extra time
+  visits: number; // seen visits = sessions + extraVisits
+}
+
+// Extra minutes a single session of this length contributes (beyond the standard)
+function extraFor(role: string, length: number): number {
+  const standards = (STANDARD_LENGTHS[role] || [40]).filter((s) => s <= length);
+  if (standards.length === 0) return 0;
+  return length - Math.max(...standards);
+}
+
+export function computeSessionResult(
+  role: string,
+  sessions: Partial<Record<string, number>>,
+  extraMin: number
+): SessionResult {
+  let sessionCount = 0;
+  let billableMinutes = 0;
+  let extraMinutes = 0;
+  for (const length of SESSION_LENGTHS) {
+    const n = Math.max(0, Math.floor(Number(sessions[String(length)]) || 0));
+    sessionCount += n;
+    billableMinutes += n * length;
+    extraMinutes += n * extraFor(role, length);
+  }
+  const manualExtra = Math.max(0, Number(extraMin) || 0);
+  billableMinutes += manualExtra;
+  extraMinutes += manualExtra;
+  const extraVisits = Math.floor(extraMinutes / EXTRA_BLOCK_MINUTES);
+  return { sessionCount, billableMinutes, extraMinutes, extraVisits, visits: sessionCount + extraVisits };
+}
+
+// What we keep per location in a submission's location_data
+export interface LocationSessionData {
+  sessions?: Record<string, number>;
+  extra_min?: number;
+  billable_min?: number;
+  extra_visits?: number;
+}
+
+function parseLocationData(raw: string | null | undefined): Record<string, LocationSessionData> | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+// Total billable minutes for a submission, or null if the week was entered without session
+// lengths (older weeks, or visits entered directly)
+export function billableMinutesOf(locationData: string | null | undefined): number | null {
+  const data = parseLocationData(locationData);
+  if (!data) return null;
+  let total = 0;
+  let found = false;
+  for (const loc of Object.values(data)) {
+    if (loc && typeof loc.billable_min === "number") {
+      total += loc.billable_min;
+      found = true;
+    }
+  }
+  return found ? total : null;
+}
+
+// Visits credited from extra time for a submission, or null if there are no session lengths
+export function extraVisitsOf(locationData: string | null | undefined): number | null {
+  const data = parseLocationData(locationData);
+  if (!data) return null;
+  let total = 0;
+  let found = false;
+  for (const loc of Object.values(data)) {
+    if (loc && typeof loc.extra_visits === "number") {
+      total += loc.extra_visits;
+      found = true;
+    }
+  }
+  return found ? total : null;
+}
+
+// Sessions by length (e.g. { "40": 12, "60": 3 }) added up across locations, or null if the
+// week has no session lengths
+export function sessionCountsOf(locationData: string | null | undefined): Record<string, number> | null {
+  const data = parseLocationData(locationData);
+  if (!data) return null;
+  const totals: Record<string, number> = {};
+  let found = false;
+  for (const loc of Object.values(data)) {
+    if (loc && loc.sessions && typeof loc.sessions === "object") {
+      found = true;
+      for (const [length, n] of Object.entries(loc.sessions)) {
+        totals[length] = (totals[length] || 0) + (Number(n) || 0);
+      }
+    }
+  }
+  return found ? totals : null;
+}
+
+// Trial: session-length entry is switched on for these staff only (the value is which rule
+// set applies to them: OT-style, 40-minute standard). Set TRIAL_ONLY to false to switch it
+// on for every OT, COTA, SLP and Music Therapy therapist.
+const TRIAL_ONLY = true;
+const TRIAL_STAFF: Record<string, string> = {
+  "taneal-behm": "OTR",
+  "nicole-summerson": "OTR",
+};
+
+// The rule set to use for this person, or null when session-length entry is off for them
+export function sessionRoleFor(t: { slug: string; role: string }): string | null {
+  if (TRIAL_ONLY) return TRIAL_STAFF[t.slug] ?? null;
+  return usesSessionMix(t.role) ? t.role : null;
+}

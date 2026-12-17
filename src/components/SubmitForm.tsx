@@ -4,6 +4,7 @@ import { useEffect, useState, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { useSearchParams } from "next/navigation";
 import { localMondayOf } from "@/lib/weeks";
+import { computeSessionResult, sessionRoleFor, standardNote } from "@/lib/sessionTime";
 import type { Therapist } from "@/lib/therapists";
 import type { Submission, MarketingBonusData } from "@/lib/db";
 import { LOCATIONS } from "@/lib/therapists";
@@ -17,7 +18,20 @@ interface LocationEntry {
   available: string;
   scheduled: string;
   seen: string;
+  // Sessions by length (OT/COTA/SLP/MT). When any is filled in, Seen is calculated from them.
+  s30?: string;
+  s40?: string;
+  s60?: string;
+  s75?: string;
+  extraMin?: string;
 }
+
+const SESSION_FIELDS = [
+  { key: "s30", length: 30 },
+  { key: "s40", length: 40 },
+  { key: "s60", length: 60 },
+  { key: "s75", length: 75 },
+] as const;
 
 export default function SubmitForm({ therapist, adminAvailable }: { therapist: Therapist; adminAvailable?: number }) {
   const [weekStart, setWeekStart] = useState(getMondayOfWeek(new Date()));
@@ -77,6 +91,8 @@ export default function SubmitForm({ therapist, adminAvailable }: { therapist: T
   const isNoBonus = !!therapist.noBonus;
   const hasSponsorshipBonus = therapist.slug === SPONSORSHIP_SLUG;
   const hidePatientTracking = isPCC || isPCCAssistant || isEquine || isMarketing;
+  // Session-length entry is on for a trial group only; null for everyone else
+  const sessionRole = sessionRoleFor(therapist);
   // True when admin has locked available slots — hides available inputs from staff
   const availIsAdminSet = adminAvailable !== undefined && adminAvailable !== null;
 
@@ -177,6 +193,37 @@ export default function SubmitForm({ therapist, adminAvailable }: { therapist: T
     }));
   }
 
+  // Session lengths for a location, or null when none have been entered
+  function sessionResultFor(entry: LocationEntry) {
+    if (!sessionRole) return null;
+    const used = [entry.s30, entry.s40, entry.s60, entry.s75, entry.extraMin].some(
+      (v) => v !== undefined && v !== ""
+    );
+    if (!used) return null;
+    return computeSessionResult(
+      sessionRole,
+      {
+        "30": parseInt(entry.s30 || "0") || 0,
+        "40": parseInt(entry.s40 || "0") || 0,
+        "60": parseInt(entry.s60 || "0") || 0,
+        "75": parseInt(entry.s75 || "0") || 0,
+      },
+      parseFloat(entry.extraMin || "0") || 0
+    );
+  }
+
+  // Changing a session count recalculates Seen from the session lengths
+  function updateSession(loc: string, field: "s30" | "s40" | "s60" | "s75" | "extraMin", value: string) {
+    setLocationEntries((prev) => {
+      const entry: LocationEntry = {
+        ...(prev[loc] || { available: "", scheduled: "", seen: "" }),
+        [field]: value,
+      };
+      const r = sessionResultFor(entry);
+      return { ...prev, [loc]: { ...entry, seen: r ? String(r.visits) : entry.seen } };
+    });
+  }
+
   function loadSubmissionForEdit(submission: Submission) {
     const weekDate = new Date(submission.week_start).toISOString().split("T")[0];
     setWeekStart(weekDate);
@@ -200,12 +247,23 @@ export default function SubmitForm({ therapist, adminAvailable }: { therapist: T
         if (parsed && typeof parsed === "object" && Object.keys(parsed).length > 0) {
           locData = {};
           for (const [loc, data] of Object.entries(parsed)) {
-            const d = data as { available: number; scheduled: number; seen: number };
+            const d = data as {
+              available: number; scheduled: number; seen: number;
+              sessions?: Record<string, number>; extra_min?: number;
+            };
             locData[loc] = {
               available: String(d.available ?? ""),
               scheduled: String(d.scheduled ?? ""),
               seen: String(d.seen ?? ""),
             };
+            // Bring back session lengths entered for this week
+            if (d.sessions) {
+              locData[loc].s30 = d.sessions["30"] ? String(d.sessions["30"]) : "";
+              locData[loc].s40 = d.sessions["40"] ? String(d.sessions["40"]) : "";
+              locData[loc].s60 = d.sessions["60"] ? String(d.sessions["60"]) : "";
+              locData[loc].s75 = d.sessions["75"] ? String(d.sessions["75"]) : "";
+              locData[loc].extraMin = d.extra_min ? String(d.extra_min) : "";
+            }
           }
         }
       } catch {
@@ -420,7 +478,7 @@ export default function SubmitForm({ therapist, adminAvailable }: { therapist: T
 
       if (hasLocations) {
         // Always build location_data when locations are selected
-        const locData: Record<string, { available: number; scheduled: number; seen: number }> = {};
+        const locData: Record<string, Record<string, unknown>> = {};
         for (const loc of selectedLocations) {
           const entry = locationEntries[loc] || { available: "0", scheduled: "0", seen: "0" };
           locData[loc] = {
@@ -429,6 +487,16 @@ export default function SubmitForm({ therapist, adminAvailable }: { therapist: T
             scheduled: parseFloat(entry.scheduled) || 0,
             seen: parseFloat(entry.seen) || 0,
           };
+          // Session lengths: the server recalculates seen and billable time from these
+          if (sessionResultFor(entry)) {
+            locData[loc].sessions = {
+              "30": parseInt(entry.s30 || "0") || 0,
+              "40": parseInt(entry.s40 || "0") || 0,
+              "60": parseInt(entry.s60 || "0") || 0,
+              "75": parseInt(entry.s75 || "0") || 0,
+            };
+            locData[loc].extra_min = parseFloat(entry.extraMin || "0") || 0;
+          }
         }
         requestBody.location_data = locData;
         requestBody.available = availIsAdminSet ? 0 : locTotalAvailable;
@@ -675,20 +743,74 @@ export default function SubmitForm({ therapist, adminAvailable }: { therapist: T
                           <div>
                             <label className="block text-xs font-medium text-gray-600 mb-1">
                               Seen
+                              {sessionResultFor(entry) && (
+                                <span className="ml-1 font-normal text-gray-400">(from session lengths)</span>
+                              )}
                             </label>
                             <input
                               type="number"
                               min="0"
                               step="0.5"
                               value={entry.seen}
+                              readOnly={!!sessionResultFor(entry)}
                               onChange={(e) =>
                                 updateLocationEntry(loc, "seen", e.target.value)
                               }
-                              className="w-full px-2 py-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-ipta-teal focus:border-ipta-teal"
+                              className={`w-full px-2 py-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-ipta-teal focus:border-ipta-teal ${sessionResultFor(entry) ? "bg-gray-100 text-gray-600" : ""}`}
                               placeholder="0"
                             />
                           </div>
                         </div>
+                        {sessionRole && (() => {
+                          const r = sessionResultFor(entry);
+                          return (
+                            <div className="mt-3 border-t border-gray-200 pt-3">
+                              <p className="text-xs font-semibold text-gray-700 mb-1">
+                                Sessions by length
+                                <span className="ml-1 font-normal text-gray-400">(how many of each; fills in Seen for you)</span>
+                              </p>
+                              <div className="grid grid-cols-5 gap-2">
+                                {SESSION_FIELDS.map((f) => (
+                                  <div key={f.key}>
+                                    <label className="block text-xs text-gray-500 mb-1">{f.length} min</label>
+                                    <input
+                                      type="number"
+                                      min="0"
+                                      step="1"
+                                      value={entry[f.key] ?? ""}
+                                      onChange={(e) => updateSession(loc, f.key, e.target.value)}
+                                      className="w-full px-2 py-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-ipta-teal focus:border-ipta-teal"
+                                      placeholder="0"
+                                    />
+                                  </div>
+                                ))}
+                                <div>
+                                  <label className="block text-xs text-gray-500 mb-1">Extra min</label>
+                                  <input
+                                    type="number"
+                                    min="0"
+                                    step="1"
+                                    value={entry.extraMin ?? ""}
+                                    onChange={(e) => updateSession(loc, "extraMin", e.target.value)}
+                                    className="w-full px-2 py-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-ipta-teal focus:border-ipta-teal"
+                                    placeholder="0"
+                                  />
+                                </div>
+                              </div>
+                              <p className="text-xs text-gray-400 mt-2">
+                                {standardNote(sessionRole)} Every 30 extra minutes in the week counts as one more
+                                seen visit, whether one patient or two patients at 15 minutes each. Use Extra min for
+                                time beyond what is shown above.
+                              </p>
+                              {r && (
+                                <p className="text-xs font-medium text-ipta-teal mt-2">
+                                  Billable time {(r.billableMinutes / 60).toFixed(1)} hrs · {r.sessionCount} session{r.sessionCount === 1 ? "" : "s"}
+                                  {r.extraVisits > 0 && ` + ${r.extraVisits} extra-time visit${r.extraVisits === 1 ? "" : "s"}`} = {r.visits} seen
+                                </p>
+                              )}
+                            </div>
+                          );
+                        })()}
                       </div>
                     );
                   })}
