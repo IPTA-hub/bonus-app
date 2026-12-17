@@ -139,9 +139,10 @@ export function sessionCountsOf(locationData: string | null | undefined): Record
   return found ? totals : null;
 }
 
-// Trial: session-length entry is switched on for these staff only (the value is which rule
-// set applies to them: OT-style, 40-minute standard). Set TRIAL_ONLY to false to switch it
-// on for every OT, COTA, SLP and Music Therapy therapist.
+// Trial: session-length entry is switched on for these staff plus all directors (clinical
+// directors and anyone with director access). The value is which rule set applies to the
+// named staff (OT-style, 40-minute standard). Set TRIAL_ONLY to false to switch it on for
+// every OT, COTA, SLP and Music Therapy therapist.
 const TRIAL_ONLY = true;
 const TRIAL_STAFF: Record<string, string> = {
   "taneal-behm": "OTR",
@@ -149,7 +150,17 @@ const TRIAL_STAFF: Record<string, string> = {
 };
 
 // The rule set to use for this person, or null when session-length entry is off for them
-export function sessionRoleFor(t: { slug: string; role: string }): string | null {
-  if (TRIAL_ONLY) return TRIAL_STAFF[t.slug] ?? null;
+export function sessionRoleFor(t: {
+  slug: string;
+  role: string;
+  isClinicalDirector?: boolean;
+  hasDirectorAccess?: boolean;
+}): string | null {
+  if (TRIAL_ONLY) {
+    if (TRIAL_STAFF[t.slug]) return TRIAL_STAFF[t.slug];
+    // Directors use their own discipline's rules (Anna Hume: Music Therapy)
+    if (t.isClinicalDirector || t.hasDirectorAccess) return usesSessionMix(t.role) ? t.role : "OTR";
+    return null;
+  }
   return usesSessionMix(t.role) ? t.role : null;
 }
