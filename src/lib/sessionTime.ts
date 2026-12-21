@@ -47,6 +47,10 @@ export interface SessionResult {
   visits: number; // seen visits = session credit + evals + devTests
 }
 
+const round2 = (n: number) => Math.round(n * 100) / 100;
+// Seen visits are stored to one decimal place, so visit totals are rounded the same way here
+const round1 = (n: number) => Math.round(n * 10) / 10;
+
 export function computeSessionResult(
   role: string,
   sessions: Partial<Record<string, number>>,
@@ -57,7 +61,8 @@ export function computeSessionResult(
   let billableMinutes = 0;
   let sessionVisits = 0;
   for (const length of SESSION_LENGTHS) {
-    const n = Math.max(0, Math.floor(Number(sessions[String(length)]) || 0));
+    // Counts can be decimals (e.g. 1.5 for a group with an extra patient)
+    const n = Math.max(0, round2(Number(sessions[String(length)]) || 0));
     sessionCount += n;
     billableMinutes += n * length;
     sessionVisits += n * visitWeight(role, length);
@@ -65,12 +70,12 @@ export function computeSessionResult(
   const evalCount = Math.max(0, Math.floor(Number(evals) || 0));
   const devTestCount = Math.max(0, Math.floor(Number(devTests) || 0));
   return {
-    sessionCount,
-    billableMinutes,
-    extraVisits: sessionVisits - sessionCount,
+    sessionCount: round2(sessionCount),
+    billableMinutes: round2(billableMinutes),
+    extraVisits: round1(sessionVisits - sessionCount),
     evals: evalCount,
     devTests: devTestCount,
-    visits: sessionVisits + evalCount + devTestCount,
+    visits: round1(sessionVisits + evalCount + devTestCount),
   };
 }
 

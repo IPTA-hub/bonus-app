@@ -224,10 +224,10 @@ export default function SubmitForm({ therapist, adminAvailable }: { therapist: T
     return computeSessionResult(
       sessionRole,
       {
-        "30": parseInt(entry.s30 || "0") || 0,
-        "40": parseInt(entry.s40 || "0") || 0,
-        "60": parseInt(entry.s60 || "0") || 0,
-        "75": parseInt(entry.s75 || "0") || 0,
+        "30": parseFloat(entry.s30 || "0") || 0,
+        "40": parseFloat(entry.s40 || "0") || 0,
+        "60": parseFloat(entry.s60 || "0") || 0,
+        "75": parseFloat(entry.s75 || "0") || 0,
       },
       parseInt(entry.evals || "0") || 0,
       parseInt(entry.devTests || "0") || 0
@@ -516,10 +516,10 @@ export default function SubmitForm({ therapist, adminAvailable }: { therapist: T
           // Session lengths: the server recalculates seen and billable time from these
           if (sessionResultFor(entry)) {
             locData[loc].sessions = {
-              "30": parseInt(entry.s30 || "0") || 0,
-              "40": parseInt(entry.s40 || "0") || 0,
-              "60": parseInt(entry.s60 || "0") || 0,
-              "75": parseInt(entry.s75 || "0") || 0,
+              "30": parseFloat(entry.s30 || "0") || 0,
+              "40": parseFloat(entry.s40 || "0") || 0,
+              "60": parseFloat(entry.s60 || "0") || 0,
+              "75": parseFloat(entry.s75 || "0") || 0,
             };
             locData[loc].evals = parseInt(entry.evals || "0") || 0;
             locData[loc].dev_tests = parseInt(entry.devTests || "0") || 0;
@@ -836,7 +836,7 @@ export default function SubmitForm({ therapist, adminAvailable }: { therapist: T
                                     <input
                                       type="number"
                                       min="0"
-                                      step="1"
+                                      step="any"
                                       value={entry[f.key] ?? ""}
                                       onChange={(e) => updateSession(loc, f.key, e.target.value)}
                                       className="w-full px-2 py-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-ipta-teal focus:border-ipta-teal"
@@ -868,7 +868,7 @@ export default function SubmitForm({ therapist, adminAvailable }: { therapist: T
                                 ))}
                               </div>
                               <p className="text-xs text-gray-400 mt-2">
-                                {creditNote(sessionRole)} For groups, enter the group under the time the group lasted. Include evaluations and testing in Scheduled too.
+                                {creditNote(sessionRole)} For groups, enter the group under the time the group lasted; decimals like 1.5 are fine in the time boxes. Include evaluations and testing in Scheduled too.
                                 {evalBonusApplies && (
                                   therapist.role === "OTR"
                                     ? ` ${EVAL_BONUS_THRESHOLD}+ developmental testing visits in the week = $${EVAL_BONUS_AMOUNT} eval bonus.`
