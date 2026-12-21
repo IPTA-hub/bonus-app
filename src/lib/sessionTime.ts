@@ -1,14 +1,15 @@
-// Session lengths, billable time, evaluations and extra-time visit credit.
+// Session lengths, billable time, evaluations and visit credit.
 //
 // Therapists enter how many sessions of each length they saw, plus how many evaluations and
 // how many developmental testing visits. From that we work out:
 //   billable minutes = sum of (count x length); evals and testing have no set length, so
 //                      they are not part of billable time
-//   seen visits (what the bonus uses) = sessions + extra-time visits + evals + testing
+//   seen visits (what the bonus uses) = visit credit for each session + evals + testing
+// Visit credit by session length: 30 and 40 minutes = 1 visit, 60 minutes = 1.5 visits,
+// 75 minutes = 2 visits. Music Therapy's standard sessions are 40 and 60 minutes, so a
+// 60-minute music session is 1 visit.
 // Each evaluation and each developmental testing visit is one seen visit, and they also
 // feed the eval bonus (see the submit API).
-// Extra-time rule: every 30 minutes of pooled time beyond the standard session length in
-// the week is one more seen visit.
 //
 // Pure functions: used by the submit form (live preview), the submit API (authoritative
 // recalculation) and the reports.
@@ -16,43 +17,34 @@
 export const SESSION_LENGTHS = [30, 40, 60, 75] as const;
 export type SessionLength = (typeof SESSION_LENGTHS)[number];
 
-export const EXTRA_BLOCK_MINUTES = 30;
+const VISIT_WEIGHT: Record<number, number> = { 30: 1, 40: 1, 60: 1.5, 75: 2 };
+const MT_VISIT_WEIGHT: Record<number, number> = { 30: 1, 40: 1, 60: 1, 75: 2 };
 
-// Standard session lengths by role. A session is "standard" at these lengths; only time
-// beyond the longest standard length it reaches counts as extra. OT/COTA/SLP standard is
-// 40 minutes. Music Therapy standard is 40 or 60.
-const STANDARD_LENGTHS: Record<string, number[]> = {
-  OTR: [40],
-  COTA: [40],
-  SLP: [40],
-  MT: [40, 60],
-};
+// Roles that use session-length entry
+const SESSION_ROLES = new Set(["OTR", "COTA", "SLP", "MT"]);
 
 export function usesSessionMix(role: string): boolean {
-  return role in STANDARD_LENGTHS;
+  return SESSION_ROLES.has(role);
 }
 
-export function standardNote(role: string): string {
+// Visits credited for one session of this length
+export function visitWeight(role: string, length: number): number {
+  return (role === "MT" ? MT_VISIT_WEIGHT : VISIT_WEIGHT)[length] ?? 1;
+}
+
+export function creditNote(role: string): string {
   return role === "MT"
-    ? "40 and 60 minutes are standard sessions; time beyond that counts as extra, and every 30 extra minutes in the week is one more seen visit."
-    : "40 minutes is the standard session; time beyond that counts as extra, and every 30 extra minutes in the week is one more seen visit.";
+    ? "Visit credit: 30, 40 and 60 minutes = 1 visit each; 75 minutes = 2 visits."
+    : "Visit credit: 30 and 40 minutes = 1 visit; 60 minutes = 1.5 visits; 75 minutes = 2 visits.";
 }
 
 export interface SessionResult {
   sessionCount: number;
   billableMinutes: number;
-  extraMinutes: number; // pooled minutes beyond the standard session length
-  extraVisits: number; // whole 30-minute blocks of extra time
+  extraVisits: number; // credit beyond one visit per session (60 min = 0.5, 75 min = 1)
   evals: number; // evaluations, one visit each
   devTests: number; // developmental testing, one visit each
-  visits: number; // seen visits = sessions + extraVisits + evals + devTests
-}
-
-// Extra minutes a single session of this length contributes (beyond the standard)
-function extraFor(role: string, length: number): number {
-  const standards = (STANDARD_LENGTHS[role] || [40]).filter((s) => s <= length);
-  if (standards.length === 0) return 0;
-  return length - Math.max(...standards);
+  visits: number; // seen visits = session credit + evals + devTests
 }
 
 export function computeSessionResult(
@@ -63,24 +55,22 @@ export function computeSessionResult(
 ): SessionResult {
   let sessionCount = 0;
   let billableMinutes = 0;
-  let extraMinutes = 0;
+  let sessionVisits = 0;
   for (const length of SESSION_LENGTHS) {
     const n = Math.max(0, Math.floor(Number(sessions[String(length)]) || 0));
     sessionCount += n;
     billableMinutes += n * length;
-    extraMinutes += n * extraFor(role, length);
+    sessionVisits += n * visitWeight(role, length);
   }
-  const extraVisits = Math.floor(extraMinutes / EXTRA_BLOCK_MINUTES);
   const evalCount = Math.max(0, Math.floor(Number(evals) || 0));
   const devTestCount = Math.max(0, Math.floor(Number(devTests) || 0));
   return {
     sessionCount,
     billableMinutes,
-    extraMinutes,
-    extraVisits,
+    extraVisits: sessionVisits - sessionCount,
     evals: evalCount,
     devTests: devTestCount,
-    visits: sessionCount + extraVisits + evalCount + devTestCount,
+    visits: sessionVisits + evalCount + devTestCount,
   };
 }
 

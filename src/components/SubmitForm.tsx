@@ -4,7 +4,7 @@ import { useEffect, useState, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { useSearchParams } from "next/navigation";
 import { localMondayOf } from "@/lib/weeks";
-import { computeSessionResult, sessionRoleFor, standardNote } from "@/lib/sessionTime";
+import { computeSessionResult, sessionRoleFor, creditNote, visitWeight } from "@/lib/sessionTime";
 import type { Therapist } from "@/lib/therapists";
 import type { Submission, MarketingBonusData } from "@/lib/db";
 import { LOCATIONS } from "@/lib/therapists";
@@ -827,7 +827,12 @@ export default function SubmitForm({ therapist, adminAvailable }: { therapist: T
                               <div className="grid grid-cols-4 gap-2">
                                 {SESSION_FIELDS.map((f) => (
                                   <div key={f.key}>
-                                    <label className="block text-xs text-gray-500 mb-1">{f.length} min</label>
+                                    <label className="block text-xs text-gray-500 mb-1">
+                                      {f.length} min
+                                      {visitWeight(sessionRole, f.length) !== 1 && (
+                                        <span className="text-gray-400"> &times;{visitWeight(sessionRole, f.length)}</span>
+                                      )}
+                                    </label>
                                     <input
                                       type="number"
                                       min="0"
@@ -863,7 +868,7 @@ export default function SubmitForm({ therapist, adminAvailable }: { therapist: T
                                 ))}
                               </div>
                               <p className="text-xs text-gray-400 mt-2">
-                                {standardNote(sessionRole)} Include evaluations and testing in Scheduled too.
+                                {creditNote(sessionRole)} Include evaluations and testing in Scheduled too.
                                 {evalBonusApplies && (
                                   therapist.role === "OTR"
                                     ? ` ${EVAL_BONUS_THRESHOLD}+ developmental testing visits in the week = $${EVAL_BONUS_AMOUNT} eval bonus.`
@@ -875,7 +880,7 @@ export default function SubmitForm({ therapist, adminAvailable }: { therapist: T
                                   Billable time {(r.billableMinutes / 60).toFixed(1)} hrs (sessions only) · {r.sessionCount} session{r.sessionCount === 1 ? "" : "s"}
                                   {r.evals > 0 && ` + ${r.evals} eval${r.evals === 1 ? "" : "s"}`}
                                   {r.devTests > 0 && ` + ${r.devTests} developmental testing`}
-                                  {r.extraVisits > 0 && ` + ${r.extraVisits} extra-time visit${r.extraVisits === 1 ? "" : "s"}`} = {r.visits} seen
+                                  {r.extraVisits > 0 && ` + ${r.extraVisits} for longer sessions`} = {r.visits} seen
                                 </p>
                               )}
                             </div>
