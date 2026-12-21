@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { mondayOf } from "@/lib/weeks";
+import { yearOf } from "@/lib/annualTotals";
 import type { LocationWeekTotal } from "@/lib/locationTotals";
 import type { Submission } from "@/lib/db";
 import type { Therapist } from "@/lib/therapists";
@@ -127,6 +128,9 @@ export default function TherapistDashboard({
     }
     return total;
   }
+
+  // Figures labelled "YTD" count this calendar year only
+  const thisYearData = data.filter((s) => yearOf(s.week_start) === String(new Date().getFullYear()));
 
   function startBonusEdit(row: Submission, weekDate: string) {
     setEditingBonus(weekDate);
@@ -302,7 +306,54 @@ export default function TherapistDashboard({
         </div>
       </div>
 
-      <YearlySummary data={data} role={therapist.role} />
+      <YearlySummary
+        data={thisYearData}
+        role={therapist.role}
+        bonusTotal={thisYearData.reduce((a, s) => a + weekTotal(s), 0)}
+      />
+
+      {/* Totals for each calendar year, adding up the weeks in Weekly History */}
+      {data.length > 0 && (
+        <div className="bg-white rounded-xl shadow p-6">
+          <h3 className="text-lg font-semibold text-gray-900 mb-3">Annual Totals</h3>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="bg-gray-50 text-left">
+                  <th className="px-4 py-2 font-medium text-gray-500">Year</th>
+                  <th className="px-4 py-2 font-medium text-gray-500">Weeks</th>
+                  {!isPCC && !isPCCAssistant && !isEquine && !isMarketing && (
+                    <th className="px-4 py-2 font-medium text-gray-500">Visits Seen</th>
+                  )}
+                  <th className="px-4 py-2 font-medium text-gray-500">Total Bonus</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-100">
+                {Array.from(new Set(data.map((s) => yearOf(s.week_start)))).sort().reverse().map((year) => {
+                  const rows = data.filter((s) => yearOf(s.week_start) === year);
+                  return (
+                    <tr key={year}>
+                      <td className="px-4 py-2 font-medium text-gray-900">{year}</td>
+                      <td className="px-4 py-2">{rows.length}</td>
+                      {!isPCC && !isPCCAssistant && !isEquine && !isMarketing && (
+                        <td className="px-4 py-2">{rows.reduce((a, s) => a + (Number(s.seen) || 0), 0).toLocaleString("en-US")}</td>
+                      )}
+                      <td className="px-4 py-2 font-semibold text-green-700">
+                        {rows.reduce((a, s) => a + weekTotal(s), 0).toLocaleString("en-US", { style: "currency", currency: "USD" })}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+          {therapist.isClinicalDirector && (
+            <p className="text-xs text-gray-400 mt-2">
+              Individual bonus only. Team bonus and the annual cap are shown on the Clinical Directors tab.
+            </p>
+          )}
+        </div>
+      )}
 
       {/* Nicole Summerson — Director Bonus Summary */}
       {isDirector && data.length > 0 && (
@@ -485,7 +536,7 @@ export default function TherapistDashboard({
             <div className="bg-gray-50 rounded-lg p-3 text-center">
               <p className="text-xs text-gray-600 font-medium uppercase">Walk Total (YTD)</p>
               <p className="text-xl font-bold text-green-700">
-                ${data.reduce((a, s) => {
+                ${thisYearData.reduce((a, s) => {
                   try {
                     const rbd: EquineBonusData = s.role_bonus_data ? JSON.parse(s.role_bonus_data) : {};
                     return a + (rbd.walk_bonus || 0);

@@ -19,6 +19,7 @@ import { LOCATIONS } from "@/lib/therapists";
 import ClinicalDirectorDashboard from "./ClinicalDirectorDashboard";
 import MissingSubmissions from "./MissingSubmissions";
 import VisitsSeenView from "./VisitsSeenView";
+import AnnualTotalsView from "./AnnualTotalsView";
 import { compareByLastName } from "@/lib/sortStaff";
 import { consolidateWeeks } from "@/lib/weeks";
 import { localTodayString, lowArrivalStreaks, LOW_ARRIVAL_THRESHOLD, type LowArrival } from "@/lib/weeklyStatus";
@@ -56,6 +57,9 @@ interface RosterEntry {
   name: string;
   role: string;
   isArchived?: boolean;
+  isClinicalDirector?: boolean;
+  directorLocation?: string;
+  workLocations?: string[];
 }
 
 interface StaffSummary {
@@ -291,7 +295,7 @@ function buildLocationSummaries(submissions: Submission[], roster: RosterEntry[]
 
 // ---- Tab Components ----
 
-type Tab = "staff" | "visits" | "discipline" | "location" | "directors" | "submissions";
+type Tab = "staff" | "visits" | "discipline" | "location" | "directors" | "submissions" | "annual";
 
 function LowArrivalBadge({ alert }: { alert: LowArrival }) {
   return (
@@ -885,6 +889,7 @@ export default function AdminDashboard() {
 
   const tabs: { key: Tab; label: string }[] = [
     { key: "staff", label: "By Staff" },
+    { key: "annual", label: "Annual Totals" },
     { key: "visits", label: "Visits Seen" },
     { key: "submissions", label: "Submissions" },
     { key: "discipline", label: "By Discipline" },
@@ -1017,6 +1022,7 @@ export default function AdminDashboard() {
       {/* Tab content */}
       {activeTab === "submissions" && <MissingSubmissions />}
       {activeTab === "staff" && <StaffView summaries={staffSummaries} alerts={lowArrival} />}
+      {activeTab === "annual" && <AnnualTotalsView data={data} roster={roster} />}
       {activeTab === "visits" && <VisitsSeenView data={filteredData} roster={roster} periodLabel={periodLabel} />}
       {activeTab === "discipline" && <DisciplineView summaries={disciplineSummaries} />}
       {activeTab === "location" && <LocationView summaries={locationSummaries} />}

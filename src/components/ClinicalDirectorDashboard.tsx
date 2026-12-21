@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import type { Submission } from "@/lib/db";
 import { LOCATIONS, getYearsOfService } from "@/lib/therapists";
 import { consolidateWeeks } from "@/lib/weeks";
+import { yearOf } from "@/lib/annualTotals";
 
 // Roster shape from /api/admin/staff — covers hardcoded staff AND staff
 // added through Manage Staff (custom_staff table), unlike the static
@@ -53,7 +54,7 @@ interface WeeklyTeamData {
   volumeTier: string | null;
 }
 
-function calculateWeeklyTeamData(
+export function calculateWeeklyTeamData(
   submissions: Submission[],
   location: string
 ): WeeklyTeamData[] {
@@ -117,9 +118,9 @@ function calculateWeeklyTeamData(
 
 // ---- SLP Team Data (across all locations) ----
 
-function calculateSLPWeeklyTeamData(
+export function calculateSLPWeeklyTeamData(
   submissions: Submission[],
-  roster: RosterEntry[]
+  roster: { slug: string; role: string }[]
 ): WeeklyTeamData[] {
   // Get all SLP therapist slugs
   const slpSlugs = roster.filter((t) => t.role === "SLP").map((t) => t.slug);
@@ -333,9 +334,6 @@ export default function ClinicalDirectorDashboard() {
         const adjustedWeeks = new Set(
           subs.filter((s) => s.bonus_paid !== null && s.bonus_paid !== undefined).map((s) => s.week_start.split("T")[0])
         );
-        const teamBonusCounted = teamData
-          .filter((w) => !adjustedWeeks.has(w.weekStart.split("T")[0]))
-          .reduce((a, w) => a + w.teamBonus, 0);
 
         // Retention data — prorated by actual time at location from submissions
         const retentionData = hasLocationTeam
@@ -351,7 +349,14 @@ export default function ClinicalDirectorDashboard() {
           <div key={dir.slug} className="bg-white rounded-xl shadow-lg overflow-hidden">
             {/* Director Header */}
             {(() => {
-              const grandTotal = individualBonusTotal + teamBonusCounted;
+              // Year to date, and the annual cap, count this calendar year only
+              const thisYear = String(new Date().getFullYear());
+              const grandTotal =
+                subs.filter((s) => yearOf(s.week_start) === thisYear).reduce((a, s) => a + (Number(s.bonus_amount) || 0), 0) +
+                teamData
+                  .filter((w) => yearOf(w.weekStart) === thisYear && !adjustedWeeks.has(w.weekStart.split("T")[0]))
+                  .reduce((a, w) => a + w.teamBonus, 0);
+              const adjustedThisYear = Array.from(adjustedWeeks).filter((w) => yearOf(w) === thisYear).length;
               const cappedTotal = Math.min(grandTotal, CD_ANNUAL_CAP);
               const isNearCap = grandTotal >= CD_ANNUAL_CAP * 0.8;
               const isAtCap = grandTotal >= CD_ANNUAL_CAP;
@@ -372,9 +377,9 @@ export default function ClinicalDirectorDashboard() {
                       <p className={`text-xs ${isNearCap ? "text-amber-300" : "text-white/50"}`}>
                         ${CD_ANNUAL_CAP.toLocaleString()} annual cap &middot; ${Math.max(0, CD_ANNUAL_CAP - grandTotal).toFixed(0)} remaining
                       </p>
-                      {adjustedWeeks.size > 0 && (
+                      {adjustedThisYear > 0 && (
                         <p className="text-xs text-white/50">
-                          Includes {adjustedWeeks.size} manually adjusted week{adjustedWeeks.size === 1 ? "" : "s"}
+                          Includes {adjustedThisYear} manually adjusted week{adjustedThisYear === 1 ? "" : "s"}
                         </p>
                       )}
                     </div>

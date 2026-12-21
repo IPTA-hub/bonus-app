@@ -240,17 +240,20 @@ export function WeeklyUtilizationChart({ data }: WeeklyChartProps) {
   );
 }
 
-export function YearlySummary({ data, role }: WeeklyChartProps & { role?: string }) {
+export function YearlySummary({ data, role, bonusTotal }: WeeklyChartProps & { role?: string; bonusTotal?: number }) {
   const nonPto = data.filter((d) => d.scheduled > 0); // PTO weeks with visits count
   const totalSched = nonPto.reduce((s, d) => s + d.scheduled, 0);
   const totalSeen = nonPto.reduce((s, d) => s + d.seen, 0);
   const totalAvail = nonPto.reduce((s, d) => s + (d.available || 0), 0);
-  const totalBonus = data.reduce((s, d) => s + (Number(d.bonus_amount) || 0) + (Number(d.eval_bonus) || 0), 0);
+  const totalBonus = bonusTotal ?? data.reduce((s, d) => s + (Number(d.bonus_amount) || 0) + (Number(d.eval_bonus) || 0), 0);
   const totalEvals = data.reduce((s, d) => s + (d.evals_completed || 0), 0);
   const totalDevCodeEvals = data.reduce((s, d) => s + (d.evals_with_dev_codes || 0), 0);
   const avgRate = totalSched > 0 ? totalSeen / totalSched : null;
   const avgUtilization = totalAvail > 0 ? totalSched / totalAvail : null;
   const showEvals = role === "OTR" || role === "SLP";
+  // These teams never enter scheduled visits, so every submitted week counts as worked
+  const noPatientData = ["PCC", "PCC-Asst", "Equine", "Marketing"].includes(role ?? "");
+  const weeksWorked = noPatientData ? data.length : nonPto.length;
 
   return (
     <div className="space-y-4">
@@ -269,7 +272,7 @@ export function YearlySummary({ data, role }: WeeklyChartProps & { role?: string
         </div>
         <div className="bg-white rounded-xl p-4 text-center shadow">
           <p className="text-sm text-gray-500">Weeks Worked</p>
-          <p className="text-2xl font-bold text-gray-900">{nonPto.length}</p>
+          <p className="text-2xl font-bold text-gray-900">{weeksWorked}</p>
         </div>
       </div>
       {showEvals && (
