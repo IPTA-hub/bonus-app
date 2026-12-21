@@ -738,6 +738,9 @@ export default function TherapistDashboard({
                         {row.is_pto && (
                           <span className="px-1.5 py-0.5 rounded text-xs font-medium bg-amber-100 text-amber-700">PTO</span>
                         )}
+                        {row.is_pto && row.hours_worked != null && (
+                          <span className="text-xs text-gray-500">{Number(row.hours_worked)} hrs worked</span>
+                        )}
                       </div>
                       {bonusDisplay(row, weekDate, true)}
                     </div>
@@ -1045,6 +1048,9 @@ export default function TherapistDashboard({
                             </span>
                             {row.is_pto && (
                               <span className="px-1.5 py-0.5 rounded text-xs font-medium bg-amber-100 text-amber-700">PTO</span>
+                            )}
+                            {row.is_pto && row.hours_worked != null && (
+                              <span className="text-xs text-gray-500 whitespace-nowrap">{Number(row.hours_worked)} hrs worked</span>
                             )}
                           </div>
                         </td>

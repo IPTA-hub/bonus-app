@@ -1743,6 +1743,9 @@ export default function SubmitForm({ therapist, adminAvailable }: { therapist: T
                               PTO
                             </span>
                           )}
+                          {row.is_pto && row.hours_worked != null && (
+                            <span className="text-xs text-gray-500">{Number(row.hours_worked)} hrs worked</span>
+                          )}
                           {row.is_pto && !row.scheduled && row.pto_caseload_full === true && (
                             <span className="px-2 py-0.5 rounded text-xs font-medium bg-green-100 text-green-700">
                               Caseload ≥90%
