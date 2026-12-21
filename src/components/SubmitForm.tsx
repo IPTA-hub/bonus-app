@@ -23,7 +23,8 @@ interface LocationEntry {
   s40?: string;
   s60?: string;
   s75?: string;
-  extraMin?: string;
+  evals?: string; // evaluations: one visit each
+  devTests?: string; // developmental testing: one visit each
 }
 
 const SESSION_FIELDS = [
@@ -31,6 +32,11 @@ const SESSION_FIELDS = [
   { key: "s40", length: 40 },
   { key: "s60", length: 60 },
   { key: "s75", length: 75 },
+] as const;
+
+const EVAL_FIELDS = [
+  { key: "evals", label: "Evals" },
+  { key: "devTests", label: "Developmental testing" },
 ] as const;
 
 export default function SubmitForm({ therapist, adminAvailable }: { therapist: Therapist; adminAvailable?: number }) {
@@ -127,6 +133,13 @@ export default function SubmitForm({ therapist, adminAvailable }: { therapist: T
   const [deleting, setDeleting] = useState(false);
 
   const hasLocations = selectedLocations.length > 0;
+  // Eval bonus applies to OTRs and SLPs on a bonus plan (not clinical directors or tracking-only staff)
+  const evalBonusApplies =
+    (therapist.role === "OTR" || therapist.role === "SLP") && !therapist.isClinicalDirector && !isNoBonus;
+  // Evaluations are entered with the session lengths whenever any location uses them
+  const anyLocationUsesSessions = selectedLocations.some(
+    (loc) => !!sessionResultFor(locationEntries[loc] || { available: "", scheduled: "", seen: "" })
+  );
   const isMultiLocation = selectedLocations.length > 1;
 
   // Compute totals from per-location entries
@@ -204,7 +217,7 @@ export default function SubmitForm({ therapist, adminAvailable }: { therapist: T
   // Session lengths for a location, or null when none have been entered
   function sessionResultFor(entry: LocationEntry) {
     if (!sessionRole) return null;
-    const used = [entry.s30, entry.s40, entry.s60, entry.s75, entry.extraMin].some(
+    const used = [entry.s30, entry.s40, entry.s60, entry.s75, entry.evals, entry.devTests].some(
       (v) => v !== undefined && v !== ""
     );
     if (!used) return null;
@@ -216,12 +229,13 @@ export default function SubmitForm({ therapist, adminAvailable }: { therapist: T
         "60": parseInt(entry.s60 || "0") || 0,
         "75": parseInt(entry.s75 || "0") || 0,
       },
-      parseFloat(entry.extraMin || "0") || 0
+      parseInt(entry.evals || "0") || 0,
+      parseInt(entry.devTests || "0") || 0
     );
   }
 
   // Changing a session count recalculates Seen from the session lengths
-  function updateSession(loc: string, field: "s30" | "s40" | "s60" | "s75" | "extraMin", value: string) {
+  function updateSession(loc: string, field: "s30" | "s40" | "s60" | "s75" | "evals" | "devTests", value: string) {
     setLocationEntries((prev) => {
       const entry: LocationEntry = {
         ...(prev[loc] || { available: "", scheduled: "", seen: "" }),
@@ -258,7 +272,7 @@ export default function SubmitForm({ therapist, adminAvailable }: { therapist: T
           for (const [loc, data] of Object.entries(parsed)) {
             const d = data as {
               available: number; scheduled: number; seen: number;
-              sessions?: Record<string, number>; extra_min?: number;
+              sessions?: Record<string, number>; evals?: number; dev_tests?: number;
             };
             locData[loc] = {
               available: String(d.available ?? ""),
@@ -271,7 +285,8 @@ export default function SubmitForm({ therapist, adminAvailable }: { therapist: T
               locData[loc].s40 = d.sessions["40"] ? String(d.sessions["40"]) : "";
               locData[loc].s60 = d.sessions["60"] ? String(d.sessions["60"]) : "";
               locData[loc].s75 = d.sessions["75"] ? String(d.sessions["75"]) : "";
-              locData[loc].extraMin = d.extra_min ? String(d.extra_min) : "";
+              locData[loc].evals = d.evals ? String(d.evals) : "";
+              locData[loc].devTests = d.dev_tests ? String(d.dev_tests) : "";
             }
           }
         }
@@ -506,7 +521,8 @@ export default function SubmitForm({ therapist, adminAvailable }: { therapist: T
               "60": parseInt(entry.s60 || "0") || 0,
               "75": parseInt(entry.s75 || "0") || 0,
             };
-            locData[loc].extra_min = parseFloat(entry.extraMin || "0") || 0;
+            locData[loc].evals = parseInt(entry.evals || "0") || 0;
+            locData[loc].dev_tests = parseInt(entry.devTests || "0") || 0;
           }
         }
         requestBody.location_data = locData;
@@ -808,7 +824,7 @@ export default function SubmitForm({ therapist, adminAvailable }: { therapist: T
                                 Sessions by length
                                 <span className="ml-1 font-normal text-gray-400">(how many of each; fills in Seen for you)</span>
                               </p>
-                              <div className="grid grid-cols-5 gap-2">
+                              <div className="grid grid-cols-4 gap-2">
                                 {SESSION_FIELDS.map((f) => (
                                   <div key={f.key}>
                                     <label className="block text-xs text-gray-500 mb-1">{f.length} min</label>
@@ -823,27 +839,42 @@ export default function SubmitForm({ therapist, adminAvailable }: { therapist: T
                                     />
                                   </div>
                                 ))}
-                                <div>
-                                  <label className="block text-xs text-gray-500 mb-1">Extra min</label>
-                                  <input
-                                    type="number"
-                                    min="0"
-                                    step="1"
-                                    value={entry.extraMin ?? ""}
-                                    onChange={(e) => updateSession(loc, "extraMin", e.target.value)}
-                                    className="w-full px-2 py-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-ipta-teal focus:border-ipta-teal"
-                                    placeholder="0"
-                                  />
-                                </div>
+                              </div>
+                              <p className="text-xs font-semibold text-gray-700 mt-3 mb-1">
+                                Evaluations &amp; developmental testing
+                                <span className="ml-1 font-normal text-gray-400">
+                                  (each counts as one visit{evalBonusApplies ? " and toward your eval bonus" : ""})
+                                </span>
+                              </p>
+                              <div className="grid grid-cols-2 gap-2">
+                                {EVAL_FIELDS.map((f) => (
+                                  <div key={f.key}>
+                                    <label className="block text-xs text-gray-500 mb-1">{f.label}</label>
+                                    <input
+                                      type="number"
+                                      min="0"
+                                      step="1"
+                                      value={entry[f.key] ?? ""}
+                                      onChange={(e) => updateSession(loc, f.key, e.target.value)}
+                                      className="w-full px-2 py-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-ipta-teal focus:border-ipta-teal"
+                                      placeholder="0"
+                                    />
+                                  </div>
+                                ))}
                               </div>
                               <p className="text-xs text-gray-400 mt-2">
-                                {standardNote(sessionRole)} Every 30 extra minutes in the week counts as one more
-                                seen visit, whether one patient or two patients at 15 minutes each. Use Extra min for
-                                time beyond what is shown above.
+                                {standardNote(sessionRole)} Include evaluations and testing in Scheduled too.
+                                {evalBonusApplies && (
+                                  therapist.role === "OTR"
+                                    ? ` ${EVAL_BONUS_THRESHOLD}+ developmental testing visits in the week = $${EVAL_BONUS_AMOUNT} eval bonus.`
+                                    : ` ${EVAL_BONUS_THRESHOLD}+ evaluations in the week = $${EVAL_BONUS_AMOUNT} eval bonus.`
+                                )}
                               </p>
                               {r && (
                                 <p className="text-xs font-medium text-ipta-teal mt-2">
-                                  Billable time {(r.billableMinutes / 60).toFixed(1)} hrs · {r.sessionCount} session{r.sessionCount === 1 ? "" : "s"}
+                                  Billable time {(r.billableMinutes / 60).toFixed(1)} hrs (sessions only) · {r.sessionCount} session{r.sessionCount === 1 ? "" : "s"}
+                                  {r.evals > 0 && ` + ${r.evals} eval${r.evals === 1 ? "" : "s"}`}
+                                  {r.devTests > 0 && ` + ${r.devTests} developmental testing`}
                                   {r.extraVisits > 0 && ` + ${r.extraVisits} extra-time visit${r.extraVisits === 1 ? "" : "s"}`} = {r.visits} seen
                                 </p>
                               )}
@@ -886,7 +917,7 @@ export default function SubmitForm({ therapist, adminAvailable }: { therapist: T
               )}
 
               {/* Eval tracking for OTR and SLP (not Clinical Directors, not noBonus) */}
-              {(therapist.role === "OTR" || therapist.role === "SLP") && !therapist.isClinicalDirector && !isNoBonus && hasLocations && (
+              {evalBonusApplies && !anyLocationUsesSessions && hasLocations && (
                 <div className="border-t border-gray-200 pt-4 mt-2">
                   <h4 className="text-sm font-semibold text-gray-700 mb-3">
                     Evaluations

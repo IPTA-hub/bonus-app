@@ -3,7 +3,7 @@
 import { useState } from "react";
 import type { Submission } from "@/lib/db";
 import { compareByLastName } from "@/lib/sortStaff";
-import { billableMinutesOf, extraVisitsOf, sessionCountsOf } from "@/lib/sessionTime";
+import { billableMinutesOf, evalCountsOf, extraVisitsOf, sessionCountsOf } from "@/lib/sessionTime";
 
 interface RosterEntry {
   slug: string;
@@ -13,12 +13,13 @@ interface RosterEntry {
 }
 
 type Grouping = "week" | "month";
-type Metric = "seen" | "billable" | "extra";
+type Metric = "seen" | "billable" | "extra" | "evals";
 
 const METRIC_LABEL: Record<Metric, string> = {
   seen: "Visits Seen",
   billable: "Billable Hours",
   extra: "Extra-time Visits",
+  evals: "Evals & Developmental Testing",
 };
 
 // Clinical roles that always get a row (so a quiet week shows as "-" rather than the
@@ -74,6 +75,10 @@ export default function VisitsSeenView({
     if (metric === "billable") {
       const minutes = billableMinutesOf(s.location_data);
       return minutes === null ? null : minutes / 60;
+    }
+    if (metric === "evals") {
+      const counts = evalCountsOf(s.location_data);
+      return counts === null ? null : counts.evals + counts.devTests;
     }
     return extraVisitsOf(s.location_data);
   }
@@ -154,7 +159,7 @@ export default function VisitsSeenView({
         </div>
         <div className="flex flex-wrap items-center gap-3">
           <div className="flex gap-1 bg-gray-100 rounded-lg p-1">
-            {(["seen", "billable", "extra"] as Metric[]).map((m) => (
+            {(["seen", "billable", "extra", "evals"] as Metric[]).map((m) => (
               <button
                 key={m}
                 onClick={() => setMetric(m)}
@@ -162,7 +167,7 @@ export default function VisitsSeenView({
                   metric === m ? "bg-ipta-teal text-white shadow-sm" : "text-gray-600 hover:text-gray-900"
                 }`}
               >
-                {m === "seen" ? "Visits" : m === "billable" ? "Billable Hrs" : "Extra-time"}
+                {m === "seen" ? "Visits" : m === "billable" ? "Billable Hrs" : m === "extra" ? "Extra-time" : "Evals / Testing"}
               </button>
             ))}
           </div>
@@ -193,7 +198,7 @@ export default function VisitsSeenView({
         <p className="px-6 pb-6 text-sm text-gray-500">
           {metric === "seen"
             ? "No submissions in this period."
-            : "No weeks with session lengths in this period yet. Billable hours and extra-time visits appear for weeks where therapists enter sessions by length."}
+            : "No weeks with session lengths in this period yet. Billable hours, extra-time visits and evals appear for weeks where therapists enter sessions by length."}
         </p>
       ) : (
         <div className="overflow-x-auto">

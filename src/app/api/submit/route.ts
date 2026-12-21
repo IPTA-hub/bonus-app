@@ -86,6 +86,10 @@ export async function POST(request: NextRequest) {
     let sched: number;
     let seenCount: number;
     let locationDataStr = "";
+    // Evaluations / developmental testing entered with the session lengths
+    let usedSessionEntry = false;
+    let sessionEvalTotal = 0;
+    let sessionDevTotal = 0;
 
     if (location_data && typeof location_data === "object" && Object.keys(location_data).length > 0) {
       // Where session lengths were entered, recalculate seen visits and billable time here
@@ -97,11 +101,18 @@ export async function POST(request: NextRequest) {
             const r = computeSessionResult(
               sessionRole,
               loc.sessions as Record<string, number>,
-              Number(loc.extra_min) || 0
+              Number(loc.evals) || 0,
+              Number(loc.dev_tests) || 0
             );
             loc.seen = r.visits;
             loc.billable_min = r.billableMinutes;
             loc.extra_visits = r.extraVisits;
+            loc.evals = r.evals;
+            loc.dev_tests = r.devTests;
+            delete loc.extra_min;
+            usedSessionEntry = true;
+            sessionEvalTotal += r.evals;
+            sessionDevTotal += r.devTests;
           }
         }
       } else {
@@ -110,6 +121,8 @@ export async function POST(request: NextRequest) {
           if (loc && typeof loc === "object") {
             delete loc.sessions;
             delete loc.extra_min;
+            delete loc.evals;
+            delete loc.dev_tests;
           }
         }
       }
@@ -142,8 +155,10 @@ export async function POST(request: NextRequest) {
         { status: 400 }
       );
     }
-    const evalsCount = parseInt(evals_completed) || 0;
-    const evalsDevCodes = parseInt(evals_with_dev_codes) || 0;
+    // When evaluations are entered with the session lengths, those counts are used for the eval
+    // bonus (developmental testing is also an evaluation); otherwise the weekly boxes are used
+    const evalsCount = usedSessionEntry ? sessionEvalTotal + sessionDevTotal : (parseInt(evals_completed) || 0);
+    const evalsDevCodes = usedSessionEntry ? sessionDevTotal : (parseInt(evals_with_dev_codes) || 0);
 
     let arrivalRate: number | null = null;
     let utilizationRate: number | null = null;
@@ -182,7 +197,10 @@ export async function POST(request: NextRequest) {
     }
 
     // Calculate eval bonus (OTR: 3+ evals with dev codes, SLP: 3+ evals)
-    let evalBonus = calculateEvalBonus(therapist.role, evalsCount, evalsDevCodes);
+    // (clinical directors and tracking-only staff have no eval bonus)
+    let evalBonus = therapist.isClinicalDirector || therapist.noBonus
+      ? 0
+      : calculateEvalBonus(therapist.role, evalsCount, evalsDevCodes);
 
     // Calculate recruitment bonus (Nicole Summerson only)
     const recHires = parseInt(String(recruitment_hires)) || 0;

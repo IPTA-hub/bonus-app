@@ -1,12 +1,14 @@
-// Session lengths, billable time and extra-time visit credit.
+// Session lengths, billable time, evaluations and extra-time visit credit.
 //
-// Therapists enter how many sessions of each length they saw (plus any extra minutes).
-// From that we work out:
-//   billable minutes = sum of (count x length) + extra minutes
-//   seen visits (what the bonus uses) = number of sessions + extra-time visits
-// Extra-time rule: every 30 minutes of pooled extra time in the week is one more seen visit
-// (one patient seen 30 minutes longer, or two patients seen 15 minutes longer each).
-// Extra time = minutes beyond the standard session length for the role.
+// Therapists enter how many sessions of each length they saw, plus how many evaluations and
+// how many developmental testing visits. From that we work out:
+//   billable minutes = sum of (count x length); evals and testing have no set length, so
+//                      they are not part of billable time
+//   seen visits (what the bonus uses) = sessions + extra-time visits + evals + testing
+// Each evaluation and each developmental testing visit is one seen visit, and they also
+// feed the eval bonus (see the submit API).
+// Extra-time rule: every 30 minutes of pooled time beyond the standard session length in
+// the week is one more seen visit.
 //
 // Pure functions: used by the submit form (live preview), the submit API (authoritative
 // recalculation) and the reports.
@@ -32,16 +34,18 @@ export function usesSessionMix(role: string): boolean {
 
 export function standardNote(role: string): string {
   return role === "MT"
-    ? "40 and 60 minutes are standard sessions; time beyond that counts as extra."
-    : "40 minutes is the standard session; time beyond that counts as extra.";
+    ? "40 and 60 minutes are standard sessions; time beyond that counts as extra, and every 30 extra minutes in the week is one more seen visit."
+    : "40 minutes is the standard session; time beyond that counts as extra, and every 30 extra minutes in the week is one more seen visit.";
 }
 
 export interface SessionResult {
   sessionCount: number;
   billableMinutes: number;
-  extraMinutes: number; // pooled extra minutes (over standard + any entered extra)
+  extraMinutes: number; // pooled minutes beyond the standard session length
   extraVisits: number; // whole 30-minute blocks of extra time
-  visits: number; // seen visits = sessions + extraVisits
+  evals: number; // evaluations, one visit each
+  devTests: number; // developmental testing, one visit each
+  visits: number; // seen visits = sessions + extraVisits + evals + devTests
 }
 
 // Extra minutes a single session of this length contributes (beyond the standard)
@@ -54,7 +58,8 @@ function extraFor(role: string, length: number): number {
 export function computeSessionResult(
   role: string,
   sessions: Partial<Record<string, number>>,
-  extraMin: number
+  evals = 0,
+  devTests = 0
 ): SessionResult {
   let sessionCount = 0;
   let billableMinutes = 0;
@@ -65,17 +70,25 @@ export function computeSessionResult(
     billableMinutes += n * length;
     extraMinutes += n * extraFor(role, length);
   }
-  const manualExtra = Math.max(0, Number(extraMin) || 0);
-  billableMinutes += manualExtra;
-  extraMinutes += manualExtra;
   const extraVisits = Math.floor(extraMinutes / EXTRA_BLOCK_MINUTES);
-  return { sessionCount, billableMinutes, extraMinutes, extraVisits, visits: sessionCount + extraVisits };
+  const evalCount = Math.max(0, Math.floor(Number(evals) || 0));
+  const devTestCount = Math.max(0, Math.floor(Number(devTests) || 0));
+  return {
+    sessionCount,
+    billableMinutes,
+    extraMinutes,
+    extraVisits,
+    evals: evalCount,
+    devTests: devTestCount,
+    visits: sessionCount + extraVisits + evalCount + devTestCount,
+  };
 }
 
 // What we keep per location in a submission's location_data
 export interface LocationSessionData {
   sessions?: Record<string, number>;
-  extra_min?: number;
+  evals?: number;
+  dev_tests?: number;
   billable_min?: number;
   extra_visits?: number;
 }
@@ -119,6 +132,24 @@ export function extraVisitsOf(locationData: string | null | undefined): number |
     }
   }
   return found ? total : null;
+}
+
+// Evaluations and developmental testing visits added up across locations, or null if the
+// week has no session-length entry
+export function evalCountsOf(locationData: string | null | undefined): { evals: number; devTests: number } | null {
+  const data = parseLocationData(locationData);
+  if (!data) return null;
+  let evals = 0;
+  let devTests = 0;
+  let found = false;
+  for (const loc of Object.values(data)) {
+    if (loc && loc.sessions && typeof loc.sessions === "object") {
+      found = true;
+      evals += Number(loc.evals) || 0;
+      devTests += Number(loc.dev_tests) || 0;
+    }
+  }
+  return found ? { evals, devTests } : null;
 }
 
 // Sessions by length (e.g. { "40": 12, "60": 3 }) added up across locations, or null if the
