@@ -53,6 +53,8 @@ async function _runMigrations() {
   await sql`ALTER TABLE submissions ADD COLUMN IF NOT EXISTS recruitment_bonus DECIMAL(8,2) NOT NULL DEFAULT 0`;
   await sql`ALTER TABLE submissions ADD COLUMN IF NOT EXISTS role_bonus_data TEXT NOT NULL DEFAULT ''`;
   await sql`ALTER TABLE submissions ADD COLUMN IF NOT EXISTS pto_caseload_full BOOLEAN`;
+  // Hours worked on a PTO week (full-time staff can bonus at 20+ hours)
+  await sql`ALTER TABLE submissions ADD COLUMN IF NOT EXISTS hours_worked DECIMAL(5,2)`;
   // Manual "bonus paid" for a week (what actually went on the check). Kept in its own columns
   // so re-submitting or recalculating a week never overwrites it.
   await sql`ALTER TABLE submissions ADD COLUMN IF NOT EXISTS bonus_paid DECIMAL(8,2)`;
@@ -290,6 +292,7 @@ export interface Submission {
   recruitment_bonus: number;
   role_bonus_data: string; // JSON for PCC/Equine role-specific data
   pto_caseload_full: boolean | null; // During PTO: is caseload ≥90% full?
+  hours_worked?: number | null; // Hours worked on a PTO week
   created_at: string;
   // Manual override of the week's bonus (what was actually paid). When set, bonus_amount
   // already holds this value (eval/recruitment are zeroed) and the calc_* fields keep the
@@ -361,7 +364,7 @@ export interface MarketingBonusData {
 const SUBMISSION_NUMERIC_FIELDS = [
   "available", "scheduled", "seen", "arrival_rate", "utilization_rate",
   "bonus_amount", "eval_bonus", "recruitment_bonus", "bonus_paid",
-  "evals_completed", "evals_with_dev_codes", "recruitment_hires", "recruitment_events",
+  "evals_completed", "evals_with_dev_codes", "recruitment_hires", "recruitment_events", "hours_worked",
 ] as const;
 
 export function normalizeSubmission(row: Record<string, unknown>): Submission {
@@ -439,11 +442,12 @@ export async function upsertSubmission(data: {
   recruitment_bonus: number;
   role_bonus_data: string;
   pto_caseload_full: boolean | null;
+  hours_worked?: number | null;
 }) {
   const sql = getDb();
   await sql`
-    INSERT INTO submissions (therapist_slug, week_start, available, scheduled, seen, is_pto, notes, arrival_rate, utilization_rate, bonus_amount, evals_completed, evals_with_dev_codes, eval_bonus, locations, location_data, recruitment_hires, recruitment_events, recruitment_bonus, role_bonus_data, pto_caseload_full, updated_at)
-    VALUES (${data.therapist_slug}, ${data.week_start}, ${data.available}, ${data.scheduled}, ${data.seen}, ${data.is_pto}, ${data.notes}, ${data.arrival_rate}, ${data.utilization_rate}, ${data.bonus_amount}, ${data.evals_completed}, ${data.evals_with_dev_codes}, ${data.eval_bonus}, ${data.locations}, ${data.location_data}, ${data.recruitment_hires}, ${data.recruitment_events}, ${data.recruitment_bonus}, ${data.role_bonus_data}, ${data.pto_caseload_full}, CURRENT_TIMESTAMP)
+    INSERT INTO submissions (therapist_slug, week_start, available, scheduled, seen, is_pto, notes, arrival_rate, utilization_rate, bonus_amount, evals_completed, evals_with_dev_codes, eval_bonus, locations, location_data, recruitment_hires, recruitment_events, recruitment_bonus, role_bonus_data, pto_caseload_full, hours_worked, updated_at)
+    VALUES (${data.therapist_slug}, ${data.week_start}, ${data.available}, ${data.scheduled}, ${data.seen}, ${data.is_pto}, ${data.notes}, ${data.arrival_rate}, ${data.utilization_rate}, ${data.bonus_amount}, ${data.evals_completed}, ${data.evals_with_dev_codes}, ${data.eval_bonus}, ${data.locations}, ${data.location_data}, ${data.recruitment_hires}, ${data.recruitment_events}, ${data.recruitment_bonus}, ${data.role_bonus_data}, ${data.pto_caseload_full}, ${data.hours_worked ?? null}, CURRENT_TIMESTAMP)
     ON CONFLICT (therapist_slug, week_start)
     DO UPDATE SET
       available = EXCLUDED.available,
@@ -464,6 +468,7 @@ export async function upsertSubmission(data: {
       recruitment_bonus = EXCLUDED.recruitment_bonus,
       role_bonus_data = EXCLUDED.role_bonus_data,
       pto_caseload_full = EXCLUDED.pto_caseload_full,
+      hours_worked = EXCLUDED.hours_worked,
       updated_at = CURRENT_TIMESTAMP
   `;
 }

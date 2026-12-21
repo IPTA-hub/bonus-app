@@ -54,6 +54,29 @@ export function getBonusTiersForHours(hoursPerWeek: number): { label: string; am
 
 export const UTILIZATION_THRESHOLD = 0.9;
 
+// PTO weeks for full-time staff: they can still bonus if they worked at least 20 hours, at
+// the tier for the hours actually worked (20-31 hrs = the 75% tier).
+export const FULL_TIME_HOURS = 32;
+export const PTO_MIN_HOURS = 20;
+
+// Returns null when the PTO hours rule doesn't apply (not a PTO week, not full-time, or no
+// hours entered, as with weeks saved before this rule). Otherwise:
+//   eligible  - worked enough hours to bonus
+//   tierHours - hours to use for the bonus tier
+// The 90% utilization check uses the available visits the staff member enters for a PTO week.
+export function ptoHoursRule(
+  contractHours: number,
+  isPto: boolean,
+  hoursWorked: number | null | undefined
+): { eligible: boolean; tierHours: number } | null {
+  if (!isPto || contractHours < FULL_TIME_HOURS) return null;
+  if (hoursWorked === null || hoursWorked === undefined || !Number.isFinite(hoursWorked)) return null;
+  return {
+    eligible: hoursWorked >= PTO_MIN_HOURS,
+    tierHours: Math.min(Math.max(hoursWorked, 0), contractHours),
+  };
+}
+
 export function calculateBonus(
   arrivalRate: number,
   hoursPerWeek: number,

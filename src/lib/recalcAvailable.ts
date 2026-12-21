@@ -47,7 +47,8 @@ export async function applyAvailableOverrideToCurrentWeeks(slug: string, newAvai
     therapist = { ...therapist, noBonus: settingsOverride.no_bonus };
   }
 
-  const subs = await getSubmissionsFromWeek(slug, getMondayOfWeek(new Date()));
+  // PTO weeks keep the reduced available the staff member entered
+  const subs = (await getSubmissionsFromWeek(slug, getMondayOfWeek(new Date()))).filter((s) => !s.is_pto);
 
   for (const s of subs) {
     const sched = Number(s.scheduled) || 0;
@@ -71,18 +72,11 @@ export async function applyAvailableOverrideToCurrentWeeks(slug: string, newAvai
       } catch { /* ignore malformed role_bonus_data */ }
     }
 
-    let evalBonus = calculateEvalBonus(
+    const evalBonus = calculateEvalBonus(
       therapist.role,
       Number(s.evals_completed) || 0,
       Number(s.evals_with_dev_codes) || 0
     );
-
-    // PTO 50% rule, same as /api/submit
-    const ptoBonusEligible = !s.is_pto || avail === 0 || sched / avail >= 0.5;
-    if (!ptoBonusEligible) {
-      bonusAmount = 0;
-      evalBonus = 0;
-    }
 
     await updateSubmissionAvailability(s.id, {
       available: avail,

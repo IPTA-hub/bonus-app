@@ -8,7 +8,7 @@ import { computeSessionResult, sessionRoleFor, standardNote } from "@/lib/sessio
 import type { Therapist } from "@/lib/therapists";
 import type { Submission, MarketingBonusData } from "@/lib/db";
 import { LOCATIONS } from "@/lib/therapists";
-import { UTILIZATION_THRESHOLD, EVAL_BONUS_AMOUNT, EVAL_BONUS_THRESHOLD, getBonusTiersForHours, getHoursTier, getHoursTierLabel, CD_INDIVIDUAL_TIERS, CD_MIN_UTILIZATION, NICOLE_INDIVIDUAL_TIERS, NICOLE_MIN_PATIENTS, COMPANY_PRODUCTIVITY_TIERS, RECRUITMENT_BONUS_AMOUNT, PCC_RESCHEDULE_RATE, PCC_EVAL_BONUS_AMOUNT, EQUINE_WALK_RATE, EQUINE_BIANNUAL_BONUS, SPONSORSHIP_RATE, SPONSORSHIP_SLUG, isEligibleForBiannualBonus, getNextBiannualDate, RETENTION_TIERS, getRetentionBonus } from "@/lib/bonus";
+import { FULL_TIME_HOURS, UTILIZATION_THRESHOLD, EVAL_BONUS_AMOUNT, EVAL_BONUS_THRESHOLD, getBonusTiersForHours, getHoursTier, getHoursTierLabel, CD_INDIVIDUAL_TIERS, CD_MIN_UTILIZATION, NICOLE_INDIVIDUAL_TIERS, NICOLE_MIN_PATIENTS, COMPANY_PRODUCTIVITY_TIERS, RECRUITMENT_BONUS_AMOUNT, PCC_RESCHEDULE_RATE, PCC_EVAL_BONUS_AMOUNT, EQUINE_WALK_RATE, EQUINE_BIANNUAL_BONUS, SPONSORSHIP_RATE, SPONSORSHIP_SLUG, isEligibleForBiannualBonus, getNextBiannualDate, RETENTION_TIERS, getRetentionBonus } from "@/lib/bonus";
 import { getEquineStaffMembers, getYearsOfService } from "@/lib/therapists";
 
 // Local-calendar Monday (see lib/weeks.ts; the old toISOString version produced Tuesday weeks)
@@ -50,6 +50,7 @@ export default function SubmitForm({ therapist, adminAvailable }: { therapist: T
 
   const [isPto, setIsPto] = useState(false);
   const [ptoCaseloadFull, setPtoCaseloadFull] = useState<"yes" | "no" | "">("");
+  const [hoursWorked, setHoursWorked] = useState(""); // hours worked on a PTO week
   const [selectedLocations, setSelectedLocations] = useState<string[]>(therapist.workLocations);
   const [evalsCompleted, setEvalsCompleted] = useState("");
   const [evalsWithDevCodes, setEvalsWithDevCodes] = useState("");
@@ -90,11 +91,17 @@ export default function SubmitForm({ therapist, adminAvailable }: { therapist: T
   const isMarketing = therapist.role === "Marketing";
   const isNoBonus = !!therapist.noBonus;
   const hasSponsorshipBonus = therapist.slug === SPONSORSHIP_SLUG;
+  // Hours-based bonus tiers: full-time therapists can still bonus on a PTO week at 20+ hours
+  const usesPtoHoursRule =
+    therapist.hoursPerWeek >= FULL_TIME_HOURS && !therapist.isClinicalDirector && !therapist.noBonus &&
+    !["Director", "PCC", "PCC-Asst", "Equine", "Marketing"].includes(therapist.role);
   const hidePatientTracking = isPCC || isPCCAssistant || isEquine || isMarketing;
   // Session-length entry is on for a trial group only; null for everyone else
   const sessionRole = sessionRoleFor(therapist);
   // True when admin has locked available slots — hides available inputs from staff
   const availIsAdminSet = adminAvailable !== undefined && adminAvailable !== null;
+  // On PTO weeks staff enter their own reduced available, so the admin number is not locked in
+  const availLocked = availIsAdminSet && !isPto;
 
   const [result, setResult] = useState<{
     success: boolean;
@@ -233,6 +240,7 @@ export default function SubmitForm({ therapist, adminAvailable }: { therapist: T
       submission.pto_caseload_full === false ? "no" : ""
     );
     setNotes(submission.notes || "");
+    setHoursWorked(submission.hours_worked === null || submission.hours_worked === undefined ? "" : String(submission.hours_worked));
     setEvalsCompleted(String(submission.evals_completed || ""));
     setEvalsWithDevCodes(String(submission.evals_with_dev_codes || ""));
     setEditingWeek(weekDate);
@@ -359,6 +367,7 @@ export default function SubmitForm({ therapist, adminAvailable }: { therapist: T
     setSeen("");
     setIsPto(false);
     setPtoCaseloadFull("");
+    setHoursWorked("");
     setSelectedLocations(therapist.workLocations.slice());
     // Re-initialize location entries to defaults
     const defaultEntries: Record<string, LocationEntry> = {};
@@ -434,6 +443,7 @@ export default function SubmitForm({ therapist, adminAvailable }: { therapist: T
         therapist_slug: therapist.slug,
         week_start: weekStart,
         is_pto: isPto,
+        hours_worked: isPto && usesPtoHoursRule && hoursWorked !== "" ? parseFloat(hoursWorked) : null,
         pto_caseload_full: isPto ? (ptoCaseloadFull === "yes" ? true : ptoCaseloadFull === "no" ? false : null) : null,
         evals_completed: parseInt(evalsCompleted) || 0,
         evals_with_dev_codes: parseInt(evalsWithDevCodes) || 0,
@@ -483,7 +493,7 @@ export default function SubmitForm({ therapist, adminAvailable }: { therapist: T
           const entry = locationEntries[loc] || { available: "0", scheduled: "0", seen: "0" };
           locData[loc] = {
             // When admin controls available, store 0 — API will use the override value
-            available: availIsAdminSet ? 0 : (parseInt(entry.available) || 0),
+            available: availLocked ? 0 : (parseInt(entry.available) || 0),
             scheduled: parseFloat(entry.scheduled) || 0,
             seen: parseFloat(entry.seen) || 0,
           };
@@ -499,11 +509,11 @@ export default function SubmitForm({ therapist, adminAvailable }: { therapist: T
           }
         }
         requestBody.location_data = locData;
-        requestBody.available = availIsAdminSet ? 0 : locTotalAvailable;
+        requestBody.available = availLocked ? 0 : locTotalAvailable;
         requestBody.scheduled = locTotalScheduled;
         requestBody.seen = locTotalSeen;
       } else {
-        requestBody.available = availIsAdminSet ? 0 : (parseInt(available) || 0);
+        requestBody.available = availLocked ? 0 : (parseInt(available) || 0);
         requestBody.scheduled = parseFloat(scheduled) || 0;
         requestBody.seen = parseFloat(seen) || 0;
       }
@@ -643,8 +653,27 @@ export default function SubmitForm({ therapist, adminAvailable }: { therapist: T
                 </button>
               </div>
               <p className="text-xs text-amber-800">
-                If you worked any hours this week, enter your data below. You can still earn your bonus if you completed 50% or more of your available appointments.
+                {usesPtoHoursRule
+                  ? "Enter the hours you worked, your reduced available visits, and your visit data below. With 20 or more hours worked and 90% of your available scheduled, you can still earn a bonus: 20-31 hours at the lower (20-31 hr) tier, 32+ at your full-time tier."
+                  : "If you worked any hours this week, enter your reduced available visits and your data below. You can still earn your bonus with 90% of that available scheduled."}
               </p>
+              {usesPtoHoursRule && (
+                <div>
+                  <label className="block text-sm font-medium text-amber-900 mb-1">Hours worked this week</label>
+                  <input
+                    type="number"
+                    min="0"
+                    max="80"
+                    step="0.25"
+                    required
+                    value={hoursWorked}
+                    onChange={(e) => setHoursWorked(e.target.value)}
+                    className="w-40 px-3 py-2 text-sm border border-amber-300 rounded-lg bg-white focus:ring-2 focus:ring-ipta-teal focus:border-ipta-teal"
+                    placeholder="0"
+                  />
+                  <p className="text-xs text-amber-800 mt-1">Enter 0 if you were out the whole week.</p>
+                </div>
+              )}
             </div>
           )}
 
@@ -672,7 +701,13 @@ export default function SubmitForm({ therapist, adminAvailable }: { therapist: T
               {hasLocations ? (
                 /* ---- Per-Location Fields (always shown when locations selected) ---- */
                 <div className="space-y-4">
-                  {availIsAdminSet && (
+                  {isPto && (
+                    <p className="px-3 py-2 bg-amber-50 border border-amber-200 rounded-lg text-sm text-amber-800">
+                      PTO week: enter your <span className="font-semibold">Available</span> visits for the hours you actually worked.
+                      {availIsAdminSet && ` Your usual number is ${adminAvailable}.`} The 90% requirement is based on what you enter.
+                    </p>
+                  )}
+                  {availLocked && (
                     <div className="flex items-center gap-2 px-3 py-2 bg-blue-50 border border-blue-200 rounded-lg">
                       <span className="text-blue-700 text-sm font-medium">
                         Available appointments: <span className="font-bold">{adminAvailable}</span> per week
@@ -706,8 +741,8 @@ export default function SubmitForm({ therapist, adminAvailable }: { therapist: T
                           />
                           {loc}
                         </h4>
-                        <div className={`grid grid-cols-1 gap-3 ${availIsAdminSet ? "sm:grid-cols-2" : "sm:grid-cols-3"}`}>
-                          {!availIsAdminSet && (
+                        <div className={`grid grid-cols-1 gap-3 ${availLocked ? "sm:grid-cols-2" : "sm:grid-cols-3"}`}>
+                          {!availLocked && (
                             <div>
                               <label className="block text-xs font-medium text-gray-600 mb-1">
                                 Available
@@ -716,6 +751,7 @@ export default function SubmitForm({ therapist, adminAvailable }: { therapist: T
                                 type="number"
                                 min="0"
                                 value={entry.available}
+                                required={isPto}
                                 onChange={(e) =>
                                   updateLocationEntry(loc, "available", e.target.value)
                                 }
@@ -817,13 +853,13 @@ export default function SubmitForm({ therapist, adminAvailable }: { therapist: T
                   {/* Totals row (show when multi-location) */}
                   {isMultiLocation && (
                     <div className="border border-ipta-teal-100 rounded-lg p-3 bg-ipta-teal-50">
-                      <div className={`grid grid-cols-1 gap-3 text-center ${availIsAdminSet ? "sm:grid-cols-3" : "sm:grid-cols-3"}`}>
+                      <div className="grid grid-cols-1 gap-3 text-center sm:grid-cols-3">
                         <div>
                           <p className="text-xs text-ipta-teal font-medium">Total Available</p>
                           <p className="text-lg font-bold text-ipta-teal">
-                            {availIsAdminSet ? adminAvailable : locTotalAvailable}
+                            {availLocked ? adminAvailable : locTotalAvailable}
                           </p>
-                          {availIsAdminSet && (
+                          {availLocked && (
                             <p className="text-xs text-blue-500">admin-set</p>
                           )}
                         </div>

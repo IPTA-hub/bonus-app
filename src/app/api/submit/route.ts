@@ -14,7 +14,7 @@ function applyHoursOverride(therapist: Therapist, newHours: number): Therapist {
     proRateFactor: isFullTime ? 1.0 : Math.round((newHours / PRORATE_BASE) * 10000) / 10000,
   };
 }
-import { calculateBonus, getArrivalRate, calculateEvalBonus, calculateCDIndividualBonus, calculateNicoleIndividualBonus, calculateRecruitmentBonus, calculatePCCRescheduleBonus, calculatePCCEvalBonus, calculateEquineWalkBonus, calculateSponsorshipBonus, SPONSORSHIP_SLUG, MARKETING_SLUG, calculateMarketingReferralBonus, calculateMarketingMeetingBonus, calculateMarketingSponsorshipBonus } from "@/lib/bonus";
+import { calculateBonus, ptoHoursRule, getArrivalRate, calculateEvalBonus, calculateCDIndividualBonus, calculateNicoleIndividualBonus, calculateRecruitmentBonus, calculatePCCRescheduleBonus, calculatePCCEvalBonus, calculateEquineWalkBonus, calculateSponsorshipBonus, SPONSORSHIP_SLUG, MARKETING_SLUG, calculateMarketingReferralBonus, calculateMarketingMeetingBonus, calculateMarketingSponsorshipBonus } from "@/lib/bonus";
 import { auth, type SessionWithRole } from "@/lib/auth";
 import { sessionRoleFor, computeSessionResult } from "@/lib/sessionTime";
 
@@ -129,22 +129,39 @@ export async function POST(request: NextRequest) {
       seenCount = parseFloat(seen) || 0;
     }
 
-    // Admin-set available overrides whatever the form submitted
-    if (availableOverride !== null) {
+    const pto = Boolean(is_pto);
+    // Admin-set available overrides whatever the form submitted, except on PTO weeks, where
+    // the staff member enters their own reduced available and the 90% is based on that
+    if (availableOverride !== null && !pto) {
       avail = availableOverride;
     }
-    const pto = Boolean(is_pto);
+    // Without it there would be nothing to measure the 90% against
+    if (pto && sched > 0 && avail <= 0 && !["PCC", "PCC-Asst", "Equine", "Marketing"].includes(therapist.role)) {
+      return NextResponse.json(
+        { error: "This is a PTO week: enter your available visits for the hours you worked, then submit again." },
+        { status: 400 }
+      );
+    }
     const evalsCount = parseInt(evals_completed) || 0;
     const evalsDevCodes = parseInt(evals_with_dev_codes) || 0;
 
     let arrivalRate: number | null = null;
     let utilizationRate: number | null = null;
+    // Hours worked on a PTO week (full-time staff can still bonus at 20+ hours)
+    const hoursWorkedRaw = body.hours_worked;
+    const hoursWorked: number | null =
+      pto && hoursWorkedRaw !== null && hoursWorkedRaw !== undefined && hoursWorkedRaw !== "" && Number.isFinite(Number(hoursWorkedRaw))
+        ? Math.min(Math.max(Number(hoursWorkedRaw), 0), 80)
+        : null;
     let bonusAmount = 0;
 
     // Calculate utilization — runs even on PTO weeks if data was entered
     if (avail > 0) {
       utilizationRate = sched / avail;
     }
+
+    // Full-time staff on a PTO week who entered hours worked (null = rule doesn't apply)
+    const ptoRule = ptoHoursRule(therapist.hoursPerWeek, pto, hoursWorked);
 
     if (sched > 0) {
       arrivalRate = getArrivalRate(sched, seenCount, avail);
@@ -155,6 +172,9 @@ export async function POST(request: NextRequest) {
         } else if (therapist.isClinicalDirector) {
           // Clinical directors qualify when scheduled >= 90% of available
           bonusAmount = calculateCDIndividualBonus(arrivalRate, utilizationRate);
+        } else if (ptoRule) {
+          // Tier for the hours actually worked
+          bonusAmount = calculateBonus(arrivalRate, ptoRule.tierHours, utilizationRate);
         } else {
           bonusAmount = calculateBonus(arrivalRate, therapist.hoursPerWeek, utilizationRate);
         }
@@ -291,7 +311,8 @@ export async function POST(request: NextRequest) {
 
     // PTO 50% rule: on PTO weeks, only pay bonuses if staff worked ≥ 50% of available hours
     // (scheduled / available >= 0.50). Below that threshold, zero out all bonuses.
-    const ptoBonusEligible = !pto || avail === 0 || sched / avail >= 0.5;
+    // Full-time staff who entered hours worked qualify on hours (20+) instead of that 50% rule
+    const ptoBonusEligible = ptoRule ? ptoRule.eligible : !pto || avail === 0 || sched / avail >= 0.5;
     let finalRecruitmentBonus = recruitmentBonus;
     if (!ptoBonusEligible) {
       bonusAmount = 0;
@@ -318,6 +339,7 @@ export async function POST(request: NextRequest) {
       scheduled: sched,
       seen: seenCount,
       is_pto: pto,
+      hours_worked: hoursWorked,
       notes: notes || "",
       arrival_rate: arrivalRate,
       utilization_rate: utilizationRate,
