@@ -91,10 +91,11 @@ export default function SubmitForm({ therapist, adminAvailable }: { therapist: T
   const isMarketing = therapist.role === "Marketing";
   const isNoBonus = !!therapist.noBonus;
   const hasSponsorshipBonus = therapist.slug === SPONSORSHIP_SLUG;
+  // All therapists, full or part time, record hours worked on a PTO week
+  const tracksPtoHours =
+    !therapist.isClinicalDirector && !["Director", "PCC", "PCC-Asst", "Equine", "Marketing"].includes(therapist.role);
   // Hours-based bonus tiers: full-time therapists can still bonus on a PTO week at 20+ hours
-  const usesPtoHoursRule =
-    therapist.hoursPerWeek >= FULL_TIME_HOURS && !therapist.isClinicalDirector && !therapist.noBonus &&
-    !["Director", "PCC", "PCC-Asst", "Equine", "Marketing"].includes(therapist.role);
+  const usesPtoHoursRule = tracksPtoHours && therapist.hoursPerWeek >= FULL_TIME_HOURS && !therapist.noBonus;
   const hidePatientTracking = isPCC || isPCCAssistant || isEquine || isMarketing;
   // Session-length entry is on for a trial group only; null for everyone else
   const sessionRole = sessionRoleFor(therapist);
@@ -443,7 +444,7 @@ export default function SubmitForm({ therapist, adminAvailable }: { therapist: T
         therapist_slug: therapist.slug,
         week_start: weekStart,
         is_pto: isPto,
-        hours_worked: isPto && usesPtoHoursRule && hoursWorked !== "" ? parseFloat(hoursWorked) : null,
+        hours_worked: isPto && tracksPtoHours && hoursWorked !== "" ? parseFloat(hoursWorked) : null,
         pto_caseload_full: isPto ? (ptoCaseloadFull === "yes" ? true : ptoCaseloadFull === "no" ? false : null) : null,
         evals_completed: parseInt(evalsCompleted) || 0,
         evals_with_dev_codes: parseInt(evalsWithDevCodes) || 0,
@@ -655,9 +656,11 @@ export default function SubmitForm({ therapist, adminAvailable }: { therapist: T
               <p className="text-xs text-amber-800">
                 {usesPtoHoursRule
                   ? "Enter the hours you worked, your reduced available visits, and your visit data below. With 20 or more hours worked and 90% of your available scheduled, you can still earn a bonus: 20-31 hours at the lower (20-31 hr) tier, 32+ at your full-time tier."
+                  : tracksPtoHours
+                  ? "Enter the hours you worked. If you worked any hours, also enter your reduced available visits and your visit data below."
                   : "If you worked any hours this week, enter your reduced available visits and your data below. You can still earn your bonus with 90% of that available scheduled."}
               </p>
-              {usesPtoHoursRule && (
+              {tracksPtoHours && (
                 <div>
                   <label className="block text-sm font-medium text-amber-900 mb-1">Hours worked this week</label>
                   <input
