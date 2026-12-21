@@ -102,13 +102,15 @@ export async function POST(request: NextRequest) {
               sessionRole,
               loc.sessions as Record<string, number>,
               Number(loc.evals) || 0,
-              Number(loc.dev_tests) || 0
+              Number(loc.dev_tests) || 0,
+              Number(loc.new_patients) || 0
             );
             loc.seen = r.visits;
             loc.billable_min = r.billableMinutes;
             loc.extra_visits = r.extraVisits;
             loc.evals = r.evals;
             loc.dev_tests = r.devTests;
+            loc.new_patients = r.newPatients;
             delete loc.extra_min;
             usedSessionEntry = true;
             sessionEvalTotal += r.evals;
@@ -123,6 +125,7 @@ export async function POST(request: NextRequest) {
             delete loc.extra_min;
             delete loc.evals;
             delete loc.dev_tests;
+            delete loc.new_patients;
           }
         }
       }
@@ -155,9 +158,11 @@ export async function POST(request: NextRequest) {
         { status: 400 }
       );
     }
-    // When evaluations are entered with the session lengths, those counts are used for the eval
-    // bonus (developmental testing is also an evaluation); otherwise the weekly boxes are used
-    const evalsCount = usedSessionEntry ? sessionEvalTotal + sessionDevTotal : (parseInt(evals_completed) || 0);
+    // When evals and developmental codes are entered with the session lengths they are kept
+    // separate: evals_completed is evals only, evals_with_dev_codes is developmental codes only.
+    // OTRs bonus on 3+ developmental codes in the week, SLPs on 3+ evals. Otherwise the weekly
+    // boxes are used.
+    const evalsCount = usedSessionEntry ? sessionEvalTotal : (parseInt(evals_completed) || 0);
     const evalsDevCodes = usedSessionEntry ? sessionDevTotal : (parseInt(evals_with_dev_codes) || 0);
 
     let arrivalRate: number | null = null;

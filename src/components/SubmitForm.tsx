@@ -4,7 +4,7 @@ import { useEffect, useState, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { useSearchParams } from "next/navigation";
 import { localMondayOf } from "@/lib/weeks";
-import { computeSessionResult, sessionRoleFor, creditNote, visitWeight } from "@/lib/sessionTime";
+import { computeSessionResult, sessionRoleFor, creditNote, visitWeight, usesDevCodes, usesEvals, tracksNewPatients } from "@/lib/sessionTime";
 import type { Therapist } from "@/lib/therapists";
 import type { Submission, MarketingBonusData } from "@/lib/db";
 import { LOCATIONS } from "@/lib/therapists";
@@ -25,6 +25,7 @@ interface LocationEntry {
   s75?: string;
   evals?: string; // evaluations: one visit each
   devTests?: string; // developmental testing: one visit each
+  newPatients?: string; // new patients (Music Therapy): tracking only
 }
 
 const SESSION_FIELDS = [
@@ -36,8 +37,17 @@ const SESSION_FIELDS = [
 
 const EVAL_FIELDS = [
   { key: "evals", label: "Evals" },
-  { key: "devTests", label: "Developmental testing" },
+  { key: "devTests", label: "Developmental codes" },
+  { key: "newPatients", label: "New patients" },
 ] as const;
+
+// Which of those boxes a role sees
+function showsEvalField(key: string, role: string): boolean {
+  if (key === "evals") return usesEvals(role);
+  if (key === "devTests") return usesDevCodes(role);
+  if (key === "newPatients") return tracksNewPatients(role);
+  return false;
+}
 
 export default function SubmitForm({ therapist, adminAvailable }: { therapist: Therapist; adminAvailable?: number }) {
   const [weekStart, setWeekStart] = useState(getMondayOfWeek(new Date()));
@@ -217,7 +227,7 @@ export default function SubmitForm({ therapist, adminAvailable }: { therapist: T
   // Session lengths for a location, or null when none have been entered
   function sessionResultFor(entry: LocationEntry) {
     if (!sessionRole) return null;
-    const used = [entry.s30, entry.s40, entry.s60, entry.s75, entry.evals, entry.devTests].some(
+    const used = [entry.s30, entry.s40, entry.s60, entry.s75, entry.evals, entry.devTests, entry.newPatients].some(
       (v) => v !== undefined && v !== ""
     );
     if (!used) return null;
@@ -230,12 +240,13 @@ export default function SubmitForm({ therapist, adminAvailable }: { therapist: T
         "75": parseFloat(entry.s75 || "0") || 0,
       },
       parseInt(entry.evals || "0") || 0,
-      parseInt(entry.devTests || "0") || 0
+      parseInt(entry.devTests || "0") || 0,
+      parseInt(entry.newPatients || "0") || 0
     );
   }
 
   // Changing a session count recalculates Seen from the session lengths
-  function updateSession(loc: string, field: "s30" | "s40" | "s60" | "s75" | "evals" | "devTests", value: string) {
+  function updateSession(loc: string, field: "s30" | "s40" | "s60" | "s75" | "evals" | "devTests" | "newPatients", value: string) {
     setLocationEntries((prev) => {
       const entry: LocationEntry = {
         ...(prev[loc] || { available: "", scheduled: "", seen: "" }),
@@ -272,7 +283,7 @@ export default function SubmitForm({ therapist, adminAvailable }: { therapist: T
           for (const [loc, data] of Object.entries(parsed)) {
             const d = data as {
               available: number; scheduled: number; seen: number;
-              sessions?: Record<string, number>; evals?: number; dev_tests?: number;
+              sessions?: Record<string, number>; evals?: number; dev_tests?: number; new_patients?: number;
             };
             locData[loc] = {
               available: String(d.available ?? ""),
@@ -287,6 +298,7 @@ export default function SubmitForm({ therapist, adminAvailable }: { therapist: T
               locData[loc].s75 = d.sessions["75"] ? String(d.sessions["75"]) : "";
               locData[loc].evals = d.evals ? String(d.evals) : "";
               locData[loc].devTests = d.dev_tests ? String(d.dev_tests) : "";
+              locData[loc].newPatients = d.new_patients ? String(d.new_patients) : "";
             }
           }
         }
@@ -523,6 +535,7 @@ export default function SubmitForm({ therapist, adminAvailable }: { therapist: T
             };
             locData[loc].evals = parseInt(entry.evals || "0") || 0;
             locData[loc].dev_tests = parseInt(entry.devTests || "0") || 0;
+            locData[loc].new_patients = parseInt(entry.newPatients || "0") || 0;
           }
         }
         requestBody.location_data = locData;
@@ -846,13 +859,17 @@ export default function SubmitForm({ therapist, adminAvailable }: { therapist: T
                                 ))}
                               </div>
                               <p className="text-xs font-semibold text-gray-700 mt-3 mb-1">
-                                Evaluations &amp; developmental testing
+                                {tracksNewPatients(sessionRole)
+                                  ? "New patients"
+                                  : usesDevCodes(sessionRole) ? "Evals & developmental codes" : "Evals"}
                                 <span className="ml-1 font-normal text-gray-400">
-                                  (each counts as one visit{evalBonusApplies ? " and toward your eval bonus" : ""})
+                                  ({tracksNewPatients(sessionRole)
+                                    ? "for tracking only; does not add visits"
+                                    : usesDevCodes(sessionRole) ? "enter each separately; each one counts as one visit" : "each counts as one visit"})
                                 </span>
                               </p>
-                              <div className="grid grid-cols-2 gap-2">
-                                {EVAL_FIELDS.map((f) => (
+                              <div className={`grid gap-2 ${usesDevCodes(sessionRole) ? "grid-cols-2" : "grid-cols-1"}`}>
+                                {EVAL_FIELDS.filter((f) => showsEvalField(f.key, sessionRole)).map((f) => (
                                   <div key={f.key}>
                                     <label className="block text-xs text-gray-500 mb-1">{f.label}</label>
                                     <input
@@ -868,18 +885,20 @@ export default function SubmitForm({ therapist, adminAvailable }: { therapist: T
                                 ))}
                               </div>
                               <p className="text-xs text-gray-400 mt-2">
-                                {creditNote(sessionRole)} For groups, enter the group under the time the group lasted; decimals like 1.5 are fine in the time boxes. Include evaluations and testing in Scheduled too.
+                                {creditNote(sessionRole)} For groups, enter the group under the time the group lasted; decimals like 1.5 are fine in the time boxes. {tracksNewPatients(sessionRole)
+                                  ? ""
+                                  : ` Include evals${usesDevCodes(sessionRole) ? " and developmental codes" : ""} in Scheduled too.`}
                                 {evalBonusApplies && (
                                   therapist.role === "OTR"
-                                    ? ` ${EVAL_BONUS_THRESHOLD}+ developmental testing visits in the week = $${EVAL_BONUS_AMOUNT} eval bonus.`
-                                    : ` ${EVAL_BONUS_THRESHOLD}+ evaluations in the week = $${EVAL_BONUS_AMOUNT} eval bonus.`
+                                    ? ` ${EVAL_BONUS_THRESHOLD}+ developmental codes in the week = $${EVAL_BONUS_AMOUNT} bonus (evals alone don't count toward it).`
+                                    : ` ${EVAL_BONUS_THRESHOLD}+ evals in the week = $${EVAL_BONUS_AMOUNT} bonus.`
                                 )}
                               </p>
                               {r && (
                                 <p className="text-xs font-medium text-ipta-teal mt-2">
                                   Billable time {(r.billableMinutes / 60).toFixed(1)} hrs (sessions only) · {r.sessionCount} session{r.sessionCount === 1 ? "" : "s"}
                                   {r.evals > 0 && ` + ${r.evals} eval${r.evals === 1 ? "" : "s"}`}
-                                  {r.devTests > 0 && ` + ${r.devTests} developmental testing`}
+                                  {r.devTests > 0 && ` + ${r.devTests} developmental code${r.devTests === 1 ? "" : "s"}`}
                                   {r.extraVisits > 0 && ` + ${r.extraVisits} for longer sessions`} = {r.visits} seen
                                 </p>
                               )}

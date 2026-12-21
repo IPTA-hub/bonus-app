@@ -3,7 +3,7 @@
 import { useState } from "react";
 import type { Submission } from "@/lib/db";
 import { compareByLastName } from "@/lib/sortStaff";
-import { billableMinutesOf, evalCountsOf, extraVisitsOf, sessionCountsOf } from "@/lib/sessionTime";
+import { billableMinutesOf, evalCountsOf, extraVisitsOf, newPatientsOf, sessionCountsOf } from "@/lib/sessionTime";
 
 interface RosterEntry {
   slug: string;
@@ -13,13 +13,14 @@ interface RosterEntry {
 }
 
 type Grouping = "week" | "month";
-type Metric = "seen" | "billable" | "extra" | "evals";
+type Metric = "seen" | "billable" | "extra" | "evals" | "newpatients";
 
 const METRIC_LABEL: Record<Metric, string> = {
   seen: "Visits Seen",
   billable: "Billable Hours",
   extra: "Extra-time Visits",
   evals: "Evals & Developmental Testing",
+  newpatients: "New Patients (Music Therapy)",
 };
 
 // Clinical roles that always get a row (so a quiet week shows as "-" rather than the
@@ -80,6 +81,7 @@ export default function VisitsSeenView({
       const counts = evalCountsOf(s.location_data);
       return counts === null ? null : counts.evals + counts.devTests;
     }
+    if (metric === "newpatients") return newPatientsOf(s.location_data);
     return extraVisitsOf(s.location_data);
   }
 
@@ -159,7 +161,7 @@ export default function VisitsSeenView({
         </div>
         <div className="flex flex-wrap items-center gap-3">
           <div className="flex gap-1 bg-gray-100 rounded-lg p-1">
-            {(["seen", "billable", "extra", "evals"] as Metric[]).map((m) => (
+            {(["seen", "billable", "extra", "evals", "newpatients"] as Metric[]).map((m) => (
               <button
                 key={m}
                 onClick={() => setMetric(m)}
@@ -167,7 +169,7 @@ export default function VisitsSeenView({
                   metric === m ? "bg-ipta-teal text-white shadow-sm" : "text-gray-600 hover:text-gray-900"
                 }`}
               >
-                {m === "seen" ? "Visits" : m === "billable" ? "Billable Hrs" : m === "extra" ? "Extra-time" : "Evals / Testing"}
+                {m === "seen" ? "Visits" : m === "billable" ? "Billable Hrs" : m === "extra" ? "Extra-time" : m === "evals" ? "Evals / Testing" : "New Patients"}
               </button>
             ))}
           </div>

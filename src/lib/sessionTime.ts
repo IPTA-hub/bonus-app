@@ -27,6 +27,22 @@ export function usesSessionMix(role: string): boolean {
   return SESSION_ROLES.has(role);
 }
 
+// Developmental codes only apply to OT staff. SLP and Music Therapy have no developmental
+// testing, so any value sent for them is ignored.
+export function usesDevCodes(role: string): boolean {
+  return role === "OTR" || role === "COTA";
+}
+
+// Music Therapy has no evals. They track new patients instead (tracking only: it adds no
+// visits, since the new patient's sessions are already entered by length).
+export function usesEvals(role: string): boolean {
+  return role !== "MT";
+}
+
+export function tracksNewPatients(role: string): boolean {
+  return role === "MT";
+}
+
 // Visits credited for one session of this length
 export function visitWeight(role: string, length: number): number {
   return (role === "MT" ? MT_VISIT_WEIGHT : VISIT_WEIGHT)[length] ?? 1;
@@ -44,6 +60,7 @@ export interface SessionResult {
   extraVisits: number; // credit beyond one visit per session (60 min = 0.5, 75 min = 1)
   evals: number; // evaluations, one visit each
   devTests: number; // developmental testing, one visit each
+  newPatients: number; // new patients (Music Therapy), tracking only, no visit credit
   visits: number; // seen visits = session credit + evals + devTests
 }
 
@@ -55,7 +72,8 @@ export function computeSessionResult(
   role: string,
   sessions: Partial<Record<string, number>>,
   evals = 0,
-  devTests = 0
+  devTests = 0,
+  newPatients = 0
 ): SessionResult {
   let sessionCount = 0;
   let billableMinutes = 0;
@@ -67,14 +85,15 @@ export function computeSessionResult(
     billableMinutes += n * length;
     sessionVisits += n * visitWeight(role, length);
   }
-  const evalCount = Math.max(0, Math.floor(Number(evals) || 0));
-  const devTestCount = Math.max(0, Math.floor(Number(devTests) || 0));
+  const evalCount = usesEvals(role) ? Math.max(0, Math.floor(Number(evals) || 0)) : 0;
+  const devTestCount = usesDevCodes(role) ? Math.max(0, Math.floor(Number(devTests) || 0)) : 0;
   return {
     sessionCount: round2(sessionCount),
     billableMinutes: round2(billableMinutes),
     extraVisits: round1(sessionVisits - sessionCount),
     evals: evalCount,
     devTests: devTestCount,
+    newPatients: tracksNewPatients(role) ? Math.max(0, Math.floor(Number(newPatients) || 0)) : 0,
     visits: round1(sessionVisits + evalCount + devTestCount),
   };
 }
@@ -84,6 +103,7 @@ export interface LocationSessionData {
   sessions?: Record<string, number>;
   evals?: number;
   dev_tests?: number;
+  new_patients?: number;
   billable_min?: number;
   extra_visits?: number;
 }
@@ -145,6 +165,22 @@ export function evalCountsOf(locationData: string | null | undefined): { evals: 
     }
   }
   return found ? { evals, devTests } : null;
+}
+
+// New patients (Music Therapy tracking) added up across locations, or null if the week has no
+// session-length entry
+export function newPatientsOf(locationData: string | null | undefined): number | null {
+  const data = parseLocationData(locationData);
+  if (!data) return null;
+  let total = 0;
+  let found = false;
+  for (const loc of Object.values(data)) {
+    if (loc && loc.sessions && typeof loc.sessions === "object") {
+      found = true;
+      total += Number(loc.new_patients) || 0;
+    }
+  }
+  return found ? total : null;
 }
 
 // Sessions by length (e.g. { "40": 12, "60": 3 }) added up across locations, or null if the
