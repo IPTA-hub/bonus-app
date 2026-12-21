@@ -25,7 +25,6 @@ interface LocationEntry {
   s75?: string;
   evals?: string; // evaluations: one visit each
   devTests?: string; // developmental testing: one visit each
-  groupVisits?: string; // group add-on: 0.5 visit per extra patient
 }
 
 const SESSION_FIELDS = [
@@ -218,7 +217,7 @@ export default function SubmitForm({ therapist, adminAvailable }: { therapist: T
   // Session lengths for a location, or null when none have been entered
   function sessionResultFor(entry: LocationEntry) {
     if (!sessionRole) return null;
-    const used = [entry.s30, entry.s40, entry.s60, entry.s75, entry.evals, entry.devTests, entry.groupVisits].some(
+    const used = [entry.s30, entry.s40, entry.s60, entry.s75, entry.evals, entry.devTests].some(
       (v) => v !== undefined && v !== ""
     );
     if (!used) return null;
@@ -231,13 +230,12 @@ export default function SubmitForm({ therapist, adminAvailable }: { therapist: T
         "75": parseInt(entry.s75 || "0") || 0,
       },
       parseInt(entry.evals || "0") || 0,
-      parseInt(entry.devTests || "0") || 0,
-      parseFloat(entry.groupVisits || "0") || 0
+      parseInt(entry.devTests || "0") || 0
     );
   }
 
   // Changing a session count recalculates Seen from the session lengths
-  function updateSession(loc: string, field: "s30" | "s40" | "s60" | "s75" | "evals" | "devTests" | "groupVisits", value: string) {
+  function updateSession(loc: string, field: "s30" | "s40" | "s60" | "s75" | "evals" | "devTests", value: string) {
     setLocationEntries((prev) => {
       const entry: LocationEntry = {
         ...(prev[loc] || { available: "", scheduled: "", seen: "" }),
@@ -274,7 +272,7 @@ export default function SubmitForm({ therapist, adminAvailable }: { therapist: T
           for (const [loc, data] of Object.entries(parsed)) {
             const d = data as {
               available: number; scheduled: number; seen: number;
-              sessions?: Record<string, number>; evals?: number; dev_tests?: number; group_visits?: number;
+              sessions?: Record<string, number>; evals?: number; dev_tests?: number;
             };
             locData[loc] = {
               available: String(d.available ?? ""),
@@ -289,7 +287,6 @@ export default function SubmitForm({ therapist, adminAvailable }: { therapist: T
               locData[loc].s75 = d.sessions["75"] ? String(d.sessions["75"]) : "";
               locData[loc].evals = d.evals ? String(d.evals) : "";
               locData[loc].devTests = d.dev_tests ? String(d.dev_tests) : "";
-              locData[loc].groupVisits = d.group_visits ? String(d.group_visits) : "";
             }
           }
         }
@@ -526,7 +523,6 @@ export default function SubmitForm({ therapist, adminAvailable }: { therapist: T
             };
             locData[loc].evals = parseInt(entry.evals || "0") || 0;
             locData[loc].dev_tests = parseInt(entry.devTests || "0") || 0;
-            locData[loc].group_visits = parseFloat(entry.groupVisits || "0") || 0;
           }
         }
         requestBody.location_data = locData;
@@ -850,29 +846,6 @@ export default function SubmitForm({ therapist, adminAvailable }: { therapist: T
                                 ))}
                               </div>
                               <p className="text-xs font-semibold text-gray-700 mt-3 mb-1">
-                                Groups
-                                <span className="ml-1 font-normal text-gray-400">
-                                  (enter each group once, under the time the group lasted)
-                                </span>
-                              </p>
-                              <div className="grid grid-cols-2 gap-2">
-                                <div>
-                                  <label className="block text-xs text-gray-500 mb-1">Group add-on visits</label>
-                                  <input
-                                    type="number"
-                                    min="0"
-                                    step="0.5"
-                                    value={entry.groupVisits ?? ""}
-                                    onChange={(e) => updateSession(loc, "groupVisits", e.target.value)}
-                                    className="w-full px-2 py-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-ipta-teal focus:border-ipta-teal"
-                                    placeholder="0"
-                                  />
-                                </div>
-                                <p className="text-xs text-gray-400 self-end pb-2">
-                                  Add 0.5 visit for each patient seen over 1 in a group (a group of 3 = add 1).
-                                </p>
-                              </div>
-                              <p className="text-xs font-semibold text-gray-700 mt-3 mb-1">
                                 Evaluations &amp; developmental testing
                                 <span className="ml-1 font-normal text-gray-400">
                                   (each counts as one visit{evalBonusApplies ? " and toward your eval bonus" : ""})
@@ -895,7 +868,7 @@ export default function SubmitForm({ therapist, adminAvailable }: { therapist: T
                                 ))}
                               </div>
                               <p className="text-xs text-gray-400 mt-2">
-                                {creditNote(sessionRole)} Include evaluations and testing in Scheduled too.
+                                {creditNote(sessionRole)} For groups, enter the group under the time the group lasted. Include evaluations and testing in Scheduled too.
                                 {evalBonusApplies && (
                                   therapist.role === "OTR"
                                     ? ` ${EVAL_BONUS_THRESHOLD}+ developmental testing visits in the week = $${EVAL_BONUS_AMOUNT} eval bonus.`
@@ -907,7 +880,6 @@ export default function SubmitForm({ therapist, adminAvailable }: { therapist: T
                                   Billable time {(r.billableMinutes / 60).toFixed(1)} hrs (sessions only) · {r.sessionCount} session{r.sessionCount === 1 ? "" : "s"}
                                   {r.evals > 0 && ` + ${r.evals} eval${r.evals === 1 ? "" : "s"}`}
                                   {r.devTests > 0 && ` + ${r.devTests} developmental testing`}
-                                  {r.groupVisits > 0 && ` + ${r.groupVisits} group add-on`}
                                   {r.extraVisits > 0 && ` + ${r.extraVisits} for longer sessions`} = {r.visits} seen
                                 </p>
                               )}

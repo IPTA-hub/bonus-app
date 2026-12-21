@@ -10,9 +10,6 @@
 // 60-minute music session is 1 visit.
 // Each evaluation and each developmental testing visit is one seen visit, and they also
 // feed the eval bonus (see the submit API).
-// Groups are entered once under the length of time the group lasted. Staff then add 0.5 visit
-// for each patient seen beyond the first in the "group add-on" box; it counts as seen visits
-// but not as billable time.
 //
 // Pure functions: used by the submit form (live preview), the submit API (authoritative
 // recalculation) and the reports.
@@ -47,16 +44,14 @@ export interface SessionResult {
   extraVisits: number; // credit beyond one visit per session (60 min = 0.5, 75 min = 1)
   evals: number; // evaluations, one visit each
   devTests: number; // developmental testing, one visit each
-  groupVisits: number; // group add-on: 0.5 visit per extra patient, entered by staff
-  visits: number; // seen visits = session credit + evals + devTests + groupVisits
+  visits: number; // seen visits = session credit + evals + devTests
 }
 
 export function computeSessionResult(
   role: string,
   sessions: Partial<Record<string, number>>,
   evals = 0,
-  devTests = 0,
-  groupVisits = 0
+  devTests = 0
 ): SessionResult {
   let sessionCount = 0;
   let billableMinutes = 0;
@@ -69,16 +64,13 @@ export function computeSessionResult(
   }
   const evalCount = Math.max(0, Math.floor(Number(evals) || 0));
   const devTestCount = Math.max(0, Math.floor(Number(devTests) || 0));
-  // Group add-ons come in half visits
-  const groupCount = Math.max(0, Math.round((Number(groupVisits) || 0) * 2) / 2);
   return {
     sessionCount,
     billableMinutes,
     extraVisits: sessionVisits - sessionCount,
     evals: evalCount,
     devTests: devTestCount,
-    groupVisits: groupCount,
-    visits: sessionVisits + evalCount + devTestCount + groupCount,
+    visits: sessionVisits + evalCount + devTestCount,
   };
 }
 
@@ -87,7 +79,6 @@ export interface LocationSessionData {
   sessions?: Record<string, number>;
   evals?: number;
   dev_tests?: number;
-  group_visits?: number;
   billable_min?: number;
   extra_visits?: number;
 }

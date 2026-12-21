@@ -102,15 +102,13 @@ export async function POST(request: NextRequest) {
               sessionRole,
               loc.sessions as Record<string, number>,
               Number(loc.evals) || 0,
-              Number(loc.dev_tests) || 0,
-              Number(loc.group_visits) || 0
+              Number(loc.dev_tests) || 0
             );
             loc.seen = r.visits;
             loc.billable_min = r.billableMinutes;
             loc.extra_visits = r.extraVisits;
             loc.evals = r.evals;
             loc.dev_tests = r.devTests;
-            loc.group_visits = r.groupVisits;
             delete loc.extra_min;
             usedSessionEntry = true;
             sessionEvalTotal += r.evals;
@@ -125,7 +123,6 @@ export async function POST(request: NextRequest) {
             delete loc.extra_min;
             delete loc.evals;
             delete loc.dev_tests;
-            delete loc.group_visits;
           }
         }
       }
