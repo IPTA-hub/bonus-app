@@ -127,12 +127,12 @@ export default function TherapistDashboard({
       const compRate = getCompanyRateForWeek(row.week_start);
       if (compRate !== null) total += calculateCompanyProductivityBonus(compRate);
     }
-    if (isPCC && row.scheduled) {
+    if (isPCC) {
       const loc = therapist.directorLocation || therapist.workLocations[0] || "Greeley";
       const locArr = getLocationArrivalForWeek(row.week_start, loc);
       if (locArr) total += locArr.bonus;
     }
-    if (isEquineDirector && row.scheduled) {
+    if (isEquineDirector) {
       const farmArr = getLocationArrivalForWeek(row.week_start, "Farm");
       if (farmArr) total += farmArr.bonus;
     }
@@ -698,14 +698,14 @@ export default function TherapistDashboard({
                   try { pccData = JSON.parse(row.role_bonus_data); } catch { /* */ }
                 }
                 const pccLoc = therapist.directorLocation || therapist.workLocations[0] || "Greeley";
-                const pccLocArr = isPCC && row.scheduled ? getLocationArrivalForWeek(row.week_start, pccLoc) : null;
+                const pccLocArr = isPCC ? getLocationArrivalForWeek(row.week_start, pccLoc) : null;
 
                 // Equine bonus data
                 let equineData: EquineBonusData = { extra_walks: 0, walk_bonus: 0 };
                 if (isEquine && row.role_bonus_data) {
                   try { equineData = JSON.parse(row.role_bonus_data); } catch { /* */ }
                 }
-                const farmArr = isEquineDirector && row.scheduled ? getLocationArrivalForWeek(row.week_start, "Farm") : null;
+                const farmArr = isEquineDirector ? getLocationArrivalForWeek(row.week_start, "Farm") : null;
 
                 // Marketing bonus data
                 let marketingData: MarketingBonusData = { ot_referrals: 0, ot_openings: 0, st_referrals: 0, st_openings: 0, new_doctor_referrals: 0, new_daycare_screenings: 0, referral_bonus: 0, dropin_physician_visits: 0, physician_meetings: 0, non_physician_meetings: 0, physician_tours: 0, meeting_bonus: 0, sponsorship_amount: 0, sponsorship_recurring: false, sponsorship_bonus: 0 };
@@ -797,16 +797,16 @@ export default function TherapistDashboard({
                         <>
                           <div className="bg-gray-50 rounded p-2">
                             <p className="text-xs text-gray-500">Resched</p>
-                            <p className="font-medium">{!row.scheduled ? "-" : pccData.reschedules_seen}</p>
+                            <p className="font-medium">{!row.role_bonus_data ? "-" : pccData.reschedules_seen}</p>
                           </div>
                           <div className="bg-gray-50 rounded p-2">
                             <p className="text-xs text-gray-500">Flex</p>
-                            <p className="font-medium">{!row.scheduled ? "-" : pccData.flex_seen}</p>
+                            <p className="font-medium">{!row.role_bonus_data ? "-" : pccData.flex_seen}</p>
                           </div>
                           <div className="bg-gray-50 rounded p-2">
                             <p className="text-xs text-gray-500">Eval</p>
                             <p className="font-medium">
-                              {!row.scheduled ? "-" : (
+                              {!row.role_bonus_data ? "-" : (
                                 pccData.eval_bonus > 0
                                   ? <span className="text-green-600">${pccData.eval_bonus}</span>
                                   : <span className="text-gray-400">$0</span>
@@ -829,13 +829,13 @@ export default function TherapistDashboard({
                         <>
                           <div className="bg-gray-50 rounded p-2">
                             <p className="text-xs text-gray-500">Resched</p>
-                            <p className="font-medium">{!row.scheduled ? "-" : (() => {
+                            <p className="font-medium">{!row.role_bonus_data ? "-" : (() => {
                               try { const rbd = row.role_bonus_data ? JSON.parse(row.role_bonus_data) : {}; return rbd.reschedules_seen || 0; } catch { return 0; }
                             })()}</p>
                           </div>
                           <div className="bg-gray-50 rounded p-2">
                             <p className="text-xs text-gray-500">Flex</p>
-                            <p className="font-medium">{!row.scheduled ? "-" : (() => {
+                            <p className="font-medium">{!row.role_bonus_data ? "-" : (() => {
                               try { const rbd = row.role_bonus_data ? JSON.parse(row.role_bonus_data) : {}; return rbd.flex_seen || 0; } catch { return 0; }
                             })()}</p>
                           </div>
@@ -848,7 +848,7 @@ export default function TherapistDashboard({
                           <div className="bg-gray-50 rounded p-2">
                             <p className="text-xs text-gray-500">Walks</p>
                             <p className="font-medium">
-                              {!row.scheduled ? "-" : (
+                              {!row.role_bonus_data ? "-" : (
                                 equineData.extra_walks > 0
                                   ? <span className="text-amber-700">{equineData.extra_walks} <span className="text-green-600 text-xs">(${equineData.walk_bonus})</span></span>
                                   : "0"
@@ -874,7 +874,7 @@ export default function TherapistDashboard({
                           <div className="bg-gray-50 rounded p-2">
                             <p className="text-xs text-gray-500">Referrals</p>
                             <p className="font-medium">
-                              {!row.scheduled ? "-" : (
+                              {!row.role_bonus_data ? "-" : (
                                 marketingData.referral_bonus > 0
                                   ? <span className="text-emerald-600">${marketingData.referral_bonus}</span>
                                   : <span className="text-gray-400">$0</span>
@@ -884,7 +884,7 @@ export default function TherapistDashboard({
                           <div className="bg-gray-50 rounded p-2">
                             <p className="text-xs text-gray-500">Meetings</p>
                             <p className="font-medium">
-                              {!row.scheduled ? "-" : (
+                              {!row.role_bonus_data ? "-" : (
                                 marketingData.meeting_bonus > 0
                                   ? <span className="text-purple-600">${marketingData.meeting_bonus}</span>
                                   : <span className="text-gray-400">$0</span>
@@ -894,7 +894,7 @@ export default function TherapistDashboard({
                           <div className="bg-gray-50 rounded p-2">
                             <p className="text-xs text-gray-500">Sponsorship</p>
                             <p className="font-medium">
-                              {!row.scheduled ? "-" : (
+                              {!row.role_bonus_data ? "-" : (
                                 marketingData.sponsorship_bonus > 0
                                   ? <span className="text-amber-600">${marketingData.sponsorship_bonus.toFixed(2)}</span>
                                   : <span className="text-gray-400">$0</span>
@@ -1106,13 +1106,13 @@ export default function TherapistDashboard({
                           let rbd: PCCBonusData = { reschedules_seen: 0, flex_seen: 0, eval_slots: 0, evals_filled: 0, clinic_cancellations: 0, reschedule_bonus: 0, eval_bonus: 0 };
                           try { if (row.role_bonus_data) rbd = JSON.parse(row.role_bonus_data); } catch { /* */ }
                           const loc = therapist.directorLocation || therapist.workLocations[0] || "Greeley";
-                          const locArr = row.scheduled ? getLocationArrivalForWeek(row.week_start, loc) : null;
+                          const locArr = getLocationArrivalForWeek(row.week_start, loc);
                           return (
                             <>
-                              <td className="px-6 py-3">{!row.scheduled ? "-" : rbd.reschedules_seen}</td>
-                              <td className="px-6 py-3">{!row.scheduled ? "-" : rbd.flex_seen}</td>
+                              <td className="px-6 py-3">{!row.role_bonus_data ? "-" : rbd.reschedules_seen}</td>
+                              <td className="px-6 py-3">{!row.role_bonus_data ? "-" : rbd.flex_seen}</td>
                               <td className="px-6 py-3">
-                                {!row.scheduled ? "-" : (
+                                {!row.role_bonus_data ? "-" : (
                                   rbd.eval_bonus > 0
                                     ? <span className="text-green-600 font-medium">${rbd.eval_bonus}</span>
                                     : <span className="text-gray-400">$0</span>
@@ -1135,8 +1135,8 @@ export default function TherapistDashboard({
                           try { if (row.role_bonus_data) rbd = JSON.parse(row.role_bonus_data); } catch { /* */ }
                           return (
                             <>
-                              <td className="px-6 py-3">{!row.scheduled ? "-" : rbd.reschedules_seen}</td>
-                              <td className="px-6 py-3">{!row.scheduled ? "-" : rbd.flex_seen}</td>
+                              <td className="px-6 py-3">{!row.role_bonus_data ? "-" : rbd.reschedules_seen}</td>
+                              <td className="px-6 py-3">{!row.role_bonus_data ? "-" : rbd.flex_seen}</td>
                             </>
                           );
                         })()}
@@ -1146,7 +1146,7 @@ export default function TherapistDashboard({
                           try { if (row.role_bonus_data) rbd = JSON.parse(row.role_bonus_data); } catch { /* */ }
                           return (
                             <td className="px-6 py-3">
-                              {!row.scheduled ? "-" : (
+                              {!row.role_bonus_data ? "-" : (
                                 rbd.extra_walks > 0
                                   ? <span className="text-amber-700 font-medium">{rbd.extra_walks} <span className="text-green-600 text-xs">(${rbd.walk_bonus})</span></span>
                                   : "0"
@@ -1156,7 +1156,7 @@ export default function TherapistDashboard({
                         })()}
                         {/* Equine Director — Farm Rate column */}
                         {isEquineDirector && (() => {
-                          const farmArr = row.scheduled ? getLocationArrivalForWeek(row.week_start, "Farm") : null;
+                          const farmArr = getLocationArrivalForWeek(row.week_start, "Farm");
                           return (
                             <td className="px-6 py-3">
                               {farmArr ? (
@@ -1175,21 +1175,21 @@ export default function TherapistDashboard({
                           return (
                             <>
                               <td className="px-6 py-3">
-                                {!row.scheduled ? "-" : (
+                                {!row.role_bonus_data ? "-" : (
                                   rbd.referral_bonus > 0
                                     ? <span className="text-emerald-600 font-medium">${rbd.referral_bonus}</span>
                                     : <span className="text-gray-400">$0</span>
                                 )}
                               </td>
                               <td className="px-6 py-3">
-                                {!row.scheduled ? "-" : (
+                                {!row.role_bonus_data ? "-" : (
                                   rbd.meeting_bonus > 0
                                     ? <span className="text-purple-600 font-medium">${rbd.meeting_bonus}</span>
                                     : <span className="text-gray-400">$0</span>
                                 )}
                               </td>
                               <td className="px-6 py-3">
-                                {!row.scheduled ? "-" : (
+                                {!row.role_bonus_data ? "-" : (
                                   rbd.sponsorship_bonus > 0
                                     ? <span className="text-amber-600 font-medium">${rbd.sponsorship_bonus.toFixed(2)}</span>
                                     : <span className="text-gray-400">$0</span>

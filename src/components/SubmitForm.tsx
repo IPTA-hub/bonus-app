@@ -1759,33 +1759,29 @@ export default function SubmitForm({ therapist, adminAvailable }: { therapist: T
                               Caseload &lt;90%
                             </span>
                           )}
-                          {!!row.scheduled && (
-                            <>
-                              {row.arrival_rate !== null && (
-                                <span
-                                  className={`text-xs font-medium ${
-                                    Number(row.arrival_rate) >= 0.9
-                                      ? "text-green-600"
-                                      : Number(row.arrival_rate) >= 0.85
-                                      ? "text-amber-600"
-                                      : "text-red-600"
-                                  }`}
-                                >
-                                  {(Number(row.arrival_rate) * 100).toFixed(1)}%
-                                </span>
-                              )}
-                              {(Number(row.bonus_amount) +
-                                Number(row.eval_bonus || 0)) >
-                                0 && (
-                                <span className="text-xs font-semibold text-green-700">
-                                  $
-                                  {(
-                                    Number(row.bonus_amount) +
-                                    Number(row.eval_bonus || 0)
-                                  ).toFixed(0)}
-                                </span>
-                              )}
-                            </>
+                          {row.arrival_rate !== null && (
+                            <span
+                              className={`text-xs font-medium ${
+                                Number(row.arrival_rate) >= 0.9
+                                  ? "text-green-600"
+                                  : Number(row.arrival_rate) >= 0.85
+                                  ? "text-amber-600"
+                                  : "text-red-600"
+                              }`}
+                            >
+                              {(Number(row.arrival_rate) * 100).toFixed(1)}%
+                            </span>
+                          )}
+                          {(Number(row.bonus_amount) +
+                            Number(row.eval_bonus || 0)) >
+                            0 && (
+                            <span className="text-xs font-semibold text-green-700">
+                              $
+                              {(
+                                Number(row.bonus_amount) +
+                                Number(row.eval_bonus || 0)
+                              ).toFixed(0)}
+                            </span>
                           )}
                         </div>
                         {!!row.scheduled && !isMarketing && (
