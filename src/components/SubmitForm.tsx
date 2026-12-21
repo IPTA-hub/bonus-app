@@ -1736,6 +1736,7 @@ export default function SubmitForm({ therapist, adminAvailable }: { therapist: T
                             {new Date(
                               row.week_start
                             ).toLocaleDateString("en-US", {
+                              timeZone: "UTC",
                               month: "short",
                               day: "numeric",
                               year: "numeric",

@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { mondayOf } from "@/lib/weeks";
+import type { LocationWeekTotal } from "@/lib/locationTotals";
 import type { Submission } from "@/lib/db";
 import type { Therapist } from "@/lib/therapists";
 import {
@@ -31,6 +33,7 @@ export default function TherapistDashboard({
   const [savingBonus, setSavingBonus] = useState(false);
   const [bonusError, setBonusError] = useState("");
   const [allData, setAllData] = useState<Submission[]>([]); // All clinic submissions for company bonus
+  const [locationTotals, setLocationTotals] = useState<LocationWeekTotal[]>([]);
   const [loading, setLoading] = useState(true);
   const [deleteConfirm, setDeleteConfirm] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -45,7 +48,9 @@ export default function TherapistDashboard({
   const isEquineStaff = isEquine && !therapist.directorLocation;
   const isMarketing = therapist.role === "Marketing";
   const hasSponsorshipBonus = therapist.slug === SPONSORSHIP_SLUG;
-  const needsAllData = isDirector || isPCC || isEquineDirector;
+  const needsAllData = isDirector;
+  // PCC and Equine Director logins can't read other staff's records, so they get location totals
+  const needsLocationTotals = isPCC || isEquineDirector;
 
   useEffect(() => {
     const fetches = [
@@ -54,7 +59,7 @@ export default function TherapistDashboard({
         .then((d) => setData(Array.isArray(d) ? d : []))
         .catch(() => setData([])),
     ];
-    // For Nicole, PCC, and Equine, also fetch all submissions for dynamic bonuses
+    // For Nicole, also fetch all submissions for the company bonus
     if (needsAllData) {
       fetches.push(
         fetch("/api/data", { cache: "no-store" })
@@ -63,8 +68,16 @@ export default function TherapistDashboard({
           .catch(() => setAllData([]))
       );
     }
+    if (needsLocationTotals) {
+      fetches.push(
+        fetch(`/api/location-totals?slug=${therapist.slug}`, { cache: "no-store" })
+          .then((r) => r.json())
+          .then((d) => setLocationTotals(Array.isArray(d) ? d : []))
+          .catch(() => setLocationTotals([]))
+      );
+    }
     Promise.all(fetches).finally(() => setLoading(false));
-  }, [therapist.slug, needsAllData]);
+  }, [therapist.slug, needsAllData, needsLocationTotals]);
 
   // Calculate company-wide arrival rate per week (for Nicole's company bonus)
   function getCompanyRateForWeek(weekStart: string): number | null {
@@ -79,39 +92,15 @@ export default function TherapistDashboard({
 
   // Calculate location-specific arrival rate & bonus for a given week (PCC/Equine)
   function getLocationArrivalForWeek(weekStart: string, location: string): { rate: number; scheduled: number; bonus: number } | null {
-    const weekSubs = allData.filter(
-      (s) => s.week_start === weekStart && s.scheduled > 0
-    );
-    if (weekSubs.length === 0) return null;
-
-    let totalSched = 0;
-    let totalSeen = 0;
-
-    for (const s of weekSubs) {
-      // Try to use per-location data
-      if (s.location_data) {
-        try {
-          const locData = JSON.parse(s.location_data);
-          if (locData[location]) {
-            totalSched += Number(locData[location].scheduled) || 0;
-            totalSeen += Number(locData[location].seen) || 0;
-            continue;
-          }
-        } catch { /* fallback */ }
-      }
-      // Fallback: if therapist works at this location, split evenly
-      const locs = s.locations ? s.locations.split(",").filter(Boolean) : [];
-      if (locs.includes(location) || locs.length === 0) {
-        const divisor = Math.max(locs.length, 1);
-        totalSched += s.scheduled / divisor;
-        totalSeen += s.seen / divisor;
-      }
-    }
-
-    if (totalSched <= 0) return null;
-    const rate = totalSeen / totalSched;
-    const bonus = calculatePatientArrivalBonus(rate, totalSched);
-    return { rate, scheduled: totalSched, bonus };
+    const monday = mondayOf(weekStart);
+    // If there are two rows in one week, only the first carries the bonus so it isn't counted twice
+    const first = data.find((s) => mondayOf(s.week_start) === monday);
+    if (first && first.week_start !== weekStart) return null;
+    const week = locationTotals.find((w) => w.week_start === monday && w.location === location);
+    if (!week || week.scheduled <= 0) return null;
+    const rate = week.seen / week.scheduled;
+    const bonus = calculatePatientArrivalBonus(rate, week.scheduled);
+    return { rate, scheduled: week.scheduled, bonus };
   }
 
   // The week's bonus total as shown in Weekly History. A manually entered "bonus paid"
@@ -730,6 +719,7 @@ export default function TherapistDashboard({
                       <div className="flex items-center gap-2">
                         <span className="font-bold text-gray-900">
                           {new Date(row.week_start).toLocaleDateString("en-US", {
+                            timeZone: "UTC",
                             month: "short",
                             day: "numeric",
                             year: "numeric",
@@ -1041,6 +1031,7 @@ export default function TherapistDashboard({
                           <div className="flex items-center gap-1.5">
                             <span>
                               {new Date(row.week_start).toLocaleDateString("en-US", {
+                                timeZone: "UTC",
                                 month: "short",
                                 day: "numeric",
                                 year: "numeric",

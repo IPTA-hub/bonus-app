@@ -435,7 +435,7 @@ export default function ClinicalDirectorDashboard() {
                           {subs.slice().reverse().map((row) => (
                             <tr key={row.id} className="hover:bg-gray-50">
                               <td className="px-3 py-2">
-                                {new Date(row.week_start).toLocaleDateString("en-US", { month: "short", day: "numeric" })}
+                                {new Date(row.week_start).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" })}
                               </td>
                               <td className="px-3 py-2">{row.is_pto ? "-" : (row.available || "-")}</td>
                               <td className="px-3 py-2">{row.is_pto ? <span className="text-amber-600">PTO</span> : row.scheduled}</td>
@@ -461,7 +461,7 @@ export default function ClinicalDirectorDashboard() {
                         <div key={row.id} className="bg-gray-50 rounded-lg p-4">
                           <div className="flex items-center justify-between mb-3">
                             <p className="font-semibold text-gray-900">
-                              {new Date(row.week_start).toLocaleDateString("en-US", { month: "short", day: "numeric" })}
+                              {new Date(row.week_start).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" })}
                             </p>
                             {row.is_pto ? (
                               <span className="text-amber-600 font-medium text-sm">PTO</span>
@@ -566,7 +566,7 @@ export default function ClinicalDirectorDashboard() {
                             {teamData.slice().reverse().map((row) => (
                               <tr key={row.weekStart} className="hover:bg-gray-50">
                                 <td className="px-3 py-2">
-                                  {new Date(row.weekStart).toLocaleDateString("en-US", { month: "short", day: "numeric" })}
+                                  {new Date(row.weekStart).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" })}
                                 </td>
                                 <td className="px-3 py-2">{row.totalScheduled}</td>
                                 <td className="px-3 py-2">{row.totalSeen}</td>
@@ -590,7 +590,7 @@ export default function ClinicalDirectorDashboard() {
                           <div key={row.weekStart} className="bg-gray-50 rounded-lg p-4">
                             <div className="flex items-center justify-between mb-3">
                               <p className="font-semibold text-gray-900">
-                                {new Date(row.weekStart).toLocaleDateString("en-US", { month: "short", day: "numeric" })}
+                                {new Date(row.weekStart).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" })}
                               </p>
                               {row.teamBonus > 0 ? (
                                 <span className="bg-green-100 text-green-700 font-bold text-sm px-2 py-1 rounded">
@@ -679,7 +679,7 @@ export default function ClinicalDirectorDashboard() {
                                   <td className="px-3 py-2 font-medium">{r.name}</td>
                                   <td className="px-3 py-2">{r.role}</td>
                                   <td className="px-3 py-2">
-                                    {new Date(r.hireDate).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
+                                    {new Date(r.hireDate).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" })}
                                   </td>
                                   <td className="px-3 py-2">{r.years}</td>
                                   <td className="px-3 py-2 text-xs">
@@ -719,7 +719,7 @@ export default function ClinicalDirectorDashboard() {
                                 <div className="min-h-[44px] flex flex-col justify-center">
                                   <p className="text-xs text-gray-500">Hire Date</p>
                                   <p className="font-medium text-gray-900 text-sm">
-                                    {new Date(r.hireDate).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
+                                    {new Date(r.hireDate).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" })}
                                   </p>
                                 </div>
                                 <div className="min-h-[44px] flex flex-col justify-center">

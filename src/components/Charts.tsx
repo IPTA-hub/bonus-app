@@ -41,6 +41,7 @@ export function WeeklyArrivalChart({ data }: WeeklyChartProps) {
     .filter((d) => d.arrival_rate !== null && d.scheduled > 0)
     .map((d) => ({
       week: new Date(d.week_start).toLocaleDateString("en-US", {
+        timeZone: "UTC",
         month: "short",
         day: "numeric",
       }),
@@ -99,7 +100,7 @@ function aggregateMonthly(data: Submission[]): MonthlyData[] {
   for (const d of data) {
     if (!d.scheduled || d.scheduled === 0) continue; // skip full PTO/empty weeks
     const date = new Date(d.week_start);
-    const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
+    const key = `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, "0")}`;
     if (!months[key]) months[key] = { totalSeen: 0, totalSched: 0, bonus: 0, weeks: 0 };
     months[key].totalSeen += d.seen;
     months[key].totalSched += d.scheduled;
@@ -191,6 +192,7 @@ export function WeeklyUtilizationChart({ data }: WeeklyChartProps) {
     .filter((d) => d.utilization_rate !== null && d.utilization_rate !== undefined && d.scheduled > 0)
     .map((d) => ({
       week: new Date(d.week_start).toLocaleDateString("en-US", {
+        timeZone: "UTC",
         month: "short",
         day: "numeric",
       }),
