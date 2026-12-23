@@ -127,6 +127,7 @@ export async function GET(request: NextRequest) {
           </ol>
           <p>Payroll can't be finalized until this is done, so please don't put it off.</p>
           <a href="${link}" style="display: inline-block; background: #b91c1c; color: white; padding: 12px 24px; border-radius: 8px; text-decoration: none; font-weight: 600; margin-top: 8px;">Open My Dashboard</a>
+          <p style="color:#374151; margin-top:20px; font-size:13px; border-top:1px solid #e5e7eb; padding-top:12px;"><strong>Don't see our emails?</strong> Check your <strong>Updates</strong> tab and your <strong>Spam</strong> folder. If this landed in either, drag it to your Primary tab (or choose &ldquo;Not spam&rdquo;) so future reminders from reminders@integratedpeds.com reach your inbox.</p>
           <p style="color: #6b7280; margin-top: 24px; font-size: 13px;">&mdash; IPTA Dashboard. This reminder is sent on the 1st and 15th of every month.</p>
         </div>
       </div>`;
