@@ -9,6 +9,8 @@ import { auth, type SessionWithRole } from "@/lib/auth";
 // End-of-pay-period reminder, sent to every active staff member with an email on the 1st
 // and the 15th of each month (see vercel.json). It is marked high priority/urgent.
 //   Add ?dry=1 to see who WOULD be emailed without sending anything.
+//   Add ?test=someone@integratedpeds.com to send ONE copy, marked [TEST], to that staff
+//   member's address only (it must be an address on the staff roster). Works on any day.
 //   Outside the 1st and 15th nothing is sent unless ?force=1 is added (so a stray visit to
 //   this URL can't email the whole clinic).
 
@@ -44,6 +46,7 @@ export async function GET(request: NextRequest) {
   try {
     const dryRun = request.nextUrl.searchParams.get("dry") === "1";
     const force = request.nextUrl.searchParams.get("force") === "1";
+    const testEmail = (request.nextUrl.searchParams.get("test") || "").trim().toLowerCase();
     const secret = request.nextUrl.searchParams.get("secret");
     const cronSecret = process.env.CRON_SECRET;
     const authHeader = request.headers.get("authorization");
@@ -65,7 +68,7 @@ export async function GET(request: NextRequest) {
 
     const today = new Date().toISOString().split("T")[0]; // server runs in UTC
     const dayOfMonth = Number(today.split("-")[2]);
-    if (!dryRun && !force && dayOfMonth !== 1 && dayOfMonth !== 15) {
+    if (!dryRun && !force && !testEmail && dayOfMonth !== 1 && dayOfMonth !== 15) {
       return NextResponse.json({
         success: true,
         message: "Not the 1st or 15th, so nothing was sent. Add &force=1 to send anyway.",
@@ -84,18 +87,28 @@ export async function GET(request: NextRequest) {
       .filter((t) => !archived.has(t.slug) && !!t.email && (!t.hireDate || !dateOnly(t.hireDate) || dateOnly(t.hireDate) <= period.end))
       .sort(compareByLastName);
 
+    // Test mode: only the one staff member whose address was given, never anyone else
+    const testRecipients = testEmail ? recipients.filter((t) => t.email!.toLowerCase() === testEmail) : null;
+    if (testRecipients && testRecipients.length === 0) {
+      return NextResponse.json(
+        { error: "That address isn't on the staff roster, so no test was sent." },
+        { status: 400 }
+      );
+    }
+    const toSend = testRecipients ?? recipients;
+
     if (dryRun) {
       return NextResponse.json({
         success: true,
         dryRun: true,
         today,
         pay_period: period,
-        total: recipients.length,
-        would_email: recipients.map((t) => ({ name: t.name, email: t.email })),
+        total: toSend.length,
+        would_email: toSend.map((t) => ({ name: t.name, email: t.email })),
       });
     }
 
-    const subject = `URGENT: End of pay period (${periodLabel}) — action needed today`;
+    const subject = `${testRecipients ? "[TEST] " : ""}URGENT: End of pay period (${periodLabel}) — action needed today`;
     const buildHtml = (t: Therapist) => {
       const firstName = escapeHtml(t.name.split(" ")[0]);
       const link = `${appUrl}/dashboard/${t.slug}`;
@@ -123,8 +136,8 @@ export async function GET(request: NextRequest) {
     const resend = new Resend(resendKey);
     const headers = { "X-Priority": "1 (Highest)", Importance: "high", Priority: "urgent" };
     const results: { name: string; email: string; status: string }[] = [];
-    for (let i = 0; i < recipients.length; i += 100) {
-      const chunk = recipients.slice(i, i + 100);
+    for (let i = 0; i < toSend.length; i += 100) {
+      const chunk = toSend.slice(i, i + 100);
       try {
         const { error } = await resend.batch.send(
           chunk.map((t) => ({ from: fromEmail, to: t.email!, subject, html: buildHtml(t), headers }))
@@ -139,8 +152,9 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({
       success: true,
       pay_period: period,
+      test: !!testRecipients,
       sent: results.filter((r) => r.status === "sent").length,
-      total: recipients.length,
+      total: toSend.length,
       results,
     });
   } catch (error) {
