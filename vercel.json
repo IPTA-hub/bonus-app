@@ -11,6 +11,10 @@
     {
       "path": "/api/reminders?mode=summary",
       "schedule": "0 23 * * 1"
+    },
+    {
+      "path": "/api/pay-period-reminder",
+      "schedule": "0 14 1,15 * *"
     }
   ]
 }
